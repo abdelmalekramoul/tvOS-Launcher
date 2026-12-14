@@ -1,7 +1,7 @@
-# tvOS Launcher (`v2.5.0`)
+# tvOS Launcher (`v2.6.0`)
 
 > 🇬🇧 **For English documentation and setup guide:** **[README.md (English)](README.md)**  
-> 📦 **En Son APK İndir (`v2.5.0`):** **[GitHub Releases](https://github.com/techgenius1/tvOS-Launcher/releases/latest)**
+> 📦 **En Son APK İndir (`v2.6.0`):** **[GitHub Releases](https://github.com/abdelmalekramoul/tvOS-Launcher/releases/latest)**
 
 ![tvOS Launcher Afiş](screenshots_tr/Header_TR.jpg)
 

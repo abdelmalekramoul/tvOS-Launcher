@@ -1523,6 +1523,24 @@ public final class HomeDashboard {
         return buildDashboardViewInternal(host, outCards, null);
     }
 
+    /**
+     * Scene Home variant: excludes widgets rendered elsewhere (the vertical Prayer side panel),
+     * fits the row into the width to the left of that panel and uses a custom card height.
+     * Passing availableWidthPx <= 0 or cardHeightPx <= 0 keeps the classic behaviour.
+     */
+    public static View buildDashboardView(
+            final MainActivity host,
+            final MainActivity.LiquidGlass.Backdrop glassSource,
+            int screenW,
+            int screenH,
+            float unit,
+            final List<View> outCards,
+            java.util.Set<String> excludeIds,
+            int availableWidthPx,
+            int cardHeightPx) {
+        return buildDashboardViewInternal(host, outCards, null, excludeIds, availableWidthPx, cardHeightPx);
+    }
+
     public static FrameLayout buildRow(
             final MainActivity host,
             float unit,
@@ -1548,6 +1566,16 @@ public final class HomeDashboard {
             final MainActivity host,
             final List<View> outCards,
             final NavBridge nav) {
+        return buildDashboardViewInternal(host, outCards, nav, null, 0, 0);
+    }
+
+    private static View buildDashboardViewInternal(
+            final MainActivity host,
+            final List<View> outCards,
+            final NavBridge nav,
+            final java.util.Set<String> excludeIds,
+            int availableWidthPx,
+            int cardHeightPx) {
         LinearLayout outer = new LinearLayout(host);
         outer.setOrientation(LinearLayout.HORIZONTAL);
         outer.setGravity(Gravity.CENTER_VERTICAL);
@@ -1564,6 +1592,7 @@ public final class HomeDashboard {
         final List<String> enabledIds = getEnabledWidgetOrder(host);
         for (int i = 0; i < enabledIds.size(); i++) {
             final String wid = enabledIds.get(i);
+            if (excludeIds != null && excludeIds.contains(wid)) continue;
             final View card = createWidgetCardById(host, wid, nav);
             if (card == null) continue;
             card.setLongClickable(true);
@@ -1597,15 +1626,19 @@ public final class HomeDashboard {
             outCards.addAll(cards);
         }
 
-        int screenW = host.getResources().getDisplayMetrics().widthPixels;
-        int sidePad = dp(host, 48);
+        boolean customFit = availableWidthPx > 0;
+        int screenW = customFit ? availableWidthPx : host.getResources().getDisplayMetrics().widthPixels;
+        int sidePad = customFit ? 0 : dp(host, 48);
         int gap = dp(host, 14);
         int count = Math.max(1, cards.size());
         int totalAvailW = screenW - sidePad * 2 - gap * (Math.min(4, count) - 1);
         int cardW = count <= 4
                 ? Math.min(dp(host, 290), Math.max(dp(host, 180), totalAvailW / count))
                 : dp(host, 252);
-        int cardH = dp(host, 96);
+        if (customFit && count <= 4) {
+            cardW = Math.max(dp(host, 150), Math.min(cardW, totalAvailW / count));
+        }
+        int cardH = cardHeightPx > 0 ? cardHeightPx : dp(host, 96);
 
         for (int i = 0; i < cards.size(); i++) {
             final int idx = i;
@@ -1663,7 +1696,9 @@ public final class HomeDashboard {
             }
         }
 
-        if (count > 4) {
+        boolean needScroll = count > 4
+                || (cards.size() * cardW + gap * Math.max(0, cards.size() - 1)) > (screenW - sidePad * 2);
+        if (needScroll) {
             android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(host);
             hsv.setHorizontalScrollBarEnabled(false);
             hsv.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -1917,6 +1952,145 @@ public final class HomeDashboard {
                 showPrayerDialog(host, bindUi);
             }
         });
+        return card;
+    }
+
+    /**
+     * Tall Prayer Times card for the right-hand vertical column on Scene Home.
+     * Shows the next prayer, a live countdown and all five daily times in a single
+     * focusable card (SceneHome routes D-pad focus into/out of it explicitly).
+     */
+    public static View createPrayerSidePanel(final MainActivity host) {
+        final FrameLayout card = createBaseGlassCard(host, 0xFF34D399);
+        card.setPadding(dp(host, 12), dp(host, 12), dp(host, 12), dp(host, 12));
+
+        LinearLayout col = new LinearLayout(host);
+        col.setOrientation(LinearLayout.VERTICAL);
+        card.addView(col, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout head = new LinearLayout(host);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        View dot = new View(host);
+        head.addView(dot, new LinearLayout.LayoutParams(dp(host, 6), dp(host, 6)));
+        TextView title = new TextView(host);
+        styleUnifiedWidgetHeader(host, dot, title, I18n.resourceString(host, R.string.text_dash_prayer_times));
+        head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        col.addView(head, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final TextView cityTv = new TextView(host);
+        cityTv.setTextColor(0x88FFFFFF);
+        cityTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8.5f);
+        cityTv.setSingleLine(true);
+        cityTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams cityLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cityLp.topMargin = dp(host, 2);
+        col.addView(cityTv, cityLp);
+
+        final TextView nextNameTv = new TextView(host);
+        nextNameTv.setTextColor(0xFF34D399);
+        nextNameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f);
+        nextNameTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        nextNameTv.setLetterSpacing(0.08f);
+        nextNameTv.setSingleLine(true);
+        LinearLayout.LayoutParams nnLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nnLp.topMargin = dp(host, 8);
+        col.addView(nextNameTv, nnLp);
+
+        final TextView nextTimeTv = new TextView(host);
+        nextTimeTv.setTextColor(Color.WHITE);
+        nextTimeTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f);
+        nextTimeTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        nextTimeTv.setSingleLine(true);
+        col.addView(nextTimeTv);
+
+        final TextView countdownTv = new TextView(host);
+        countdownTv.setTextColor(0xB8FFFFFF);
+        countdownTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f);
+        countdownTv.setSingleLine(true);
+        col.addView(countdownTv);
+
+        View divider = new View(host);
+        divider.setBackgroundColor(0x22FFFFFF);
+        LinearLayout.LayoutParams dvLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, Math.round(dp(host, 1) * 0.6f)));
+        dvLp.topMargin = dp(host, 8);
+        dvLp.bottomMargin = dp(host, 6);
+        col.addView(divider, dvLp);
+
+        final LinearLayout timesCol = new LinearLayout(host);
+        timesCol.setOrientation(LinearLayout.VERTICAL);
+        col.addView(timesCol, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final Runnable bindUi = new Runnable() {
+            @Override
+            public void run() {
+                PrayerData d = getCachedOrFallbackPrayer(host);
+                cityTv.setText(d.city != null ? d.city : "");
+                int[] next = computeNextPrayer(d);
+                String[] labels = getPrayerLabels(host);
+                String[] times = { d.fajr, d.dhuhr, d.asr, d.maghrib, d.isha };
+                int nextIdx = Math.max(0, Math.min(labels.length - 1, next[0]));
+                int remMin = Math.max(0, next[1]);
+                int hrs = remMin / 60;
+                int mins = remMin % 60;
+                nextNameTv.setText(labels[nextIdx].toUpperCase(I18n.locale(host)));
+                nextTimeTv.setText(times[nextIdx]);
+                String remStr = hrs > 0
+                        ? (hrs + "h " + mins + "m " + I18n.resourceString(host, R.string.text_prayer_remaining))
+                        : (mins + "m " + I18n.resourceString(host, R.string.text_prayer_remaining));
+                countdownTv.setText(remStr);
+
+                timesCol.removeAllViews();
+                for (int i = 0; i < labels.length; i++) {
+                    boolean isNext = (i == nextIdx);
+                    LinearLayout row = new LinearLayout(host);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setPadding(dp(host, 7), dp(host, 3), dp(host, 7), dp(host, 3));
+                    if (isNext) {
+                        GradientDrawable bg = new GradientDrawable();
+                        bg.setCornerRadius(dp(host, 7));
+                        bg.setColor(0x2434D399);
+                        row.setBackground(bg);
+                    }
+
+                    TextView lbl = new TextView(host);
+                    lbl.setText(labels[i]);
+                    lbl.setTextColor(isNext ? Color.WHITE : 0xAAFFFFFF);
+                    lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.6f);
+                    lbl.setTypeface(Typeface.create("sans-serif",
+                            isNext ? Typeface.BOLD : Typeface.NORMAL));
+                    lbl.setSingleLine(true);
+                    row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                    TextView tm = new TextView(host);
+                    tm.setText(times[i]);
+                    tm.setTextColor(isNext ? 0xFF34D399 : 0xCCFFFFFF);
+                    tm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+                    tm.setTypeface(Typeface.create("sans-serif-medium",
+                            isNext ? Typeface.BOLD : Typeface.NORMAL));
+                    tm.setSingleLine(true);
+                    row.addView(tm);
+
+                    timesCol.addView(row, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                }
+            }
+        };
+
+        bindUi.run();
+        fetchPrayerTimes(host, false, data -> bindUi.run());
+        registerCardRefresher(card, () -> {
+            bindUi.run();
+            fetchPrayerTimes(host, false, data -> bindUi.run());
+        });
+        card.setOnClickListener(v -> showPrayerDialog(host, bindUi));
         return card;
     }
 
@@ -3500,23 +3674,10 @@ public final class HomeDashboard {
         leagueBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                String cLg = getSelectedLeague(host);
-                int ni = 0;
-                for (int i = 0; i < LEAGUES.length; i++) {
-                    if (LEAGUES[i][0].equals(cLg)) {
-                        ni = (i + 1) % LEAGUES.length;
-                        break;
-                    }
-                }
-                setSelectedLeague(host, LEAGUES[ni][0]);
-                fetchFootballMatches(host, true, new FootballCallback() {
-                    @Override
-                    public void onResult(List<MatchItem> matches) {
-                        if (onUpdated != null) onUpdated.run();
-                        d.dismiss();
-                        showFootballDialog(host, onUpdated, favOnlyFilter);
-                    }
-                });
+                // Jump straight to any competition instead of stepping through them one by one.
+                // Close this dialog first: the picker reopens the football sheet after a choice.
+                d.dismiss();
+                showLeaguePickerDialog(host, onUpdated, favOnlyFilter);
             }
         });
         actions.addView(leagueBtn, lgLp);
@@ -3653,6 +3814,58 @@ public final class HomeDashboard {
 
         presentNativeGlassDialog(host, d, panel);
         filterBtn.requestFocus();
+    }
+
+    private static void showLeaguePickerDialog(
+            final MainActivity host, final Runnable onUpdated, final boolean favOnlyFilter) {
+        final Dialog d = createNativeGlassDialog(host);
+        LinearLayout panel = createModalContainer(host, dp(host, 600));
+
+        TextView title = new TextView(host);
+        title.setText(I18n.resourceString(host, R.string.text_competitions));
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        LinearLayout col = new LinearLayout(host);
+        col.setOrientation(LinearLayout.VERTICAL);
+        final String current = getSelectedLeague(host);
+        final List<TextView> rows = new ArrayList<TextView>();
+        for (final String[] lg : LEAGUES) {
+            final boolean selected = lg[0].equals(current);
+            final TextView row = createActionPill(host, (selected ? "✓  " : "") + lg[1]);
+            row.setTextColor(selected ? 0xFF4ADE80 : Color.WHITE);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = dp(host, 6);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    setSelectedLeague(host, lg[0]);
+                    fetchFootballMatches(host, true, new FootballCallback() {
+                        @Override
+                        public void onResult(List<MatchItem> matches) {
+                            if (onUpdated != null) onUpdated.run();
+                            d.dismiss();
+                            showFootballDialog(host, onUpdated, favOnlyFilter);
+                        }
+                    });
+                }
+            });
+            col.addView(row, rlp);
+            rows.add(row);
+        }
+
+        addModalScrollList(host, panel, col, 330, 10);
+        presentNativeGlassDialog(host, d, panel);
+        for (int i = 0; i < LEAGUES.length && i < rows.size(); i++) {
+            if (LEAGUES[i][0].equals(current)) {
+                final TextView selectedRow = rows.get(i);
+                selectedRow.post(selectedRow::requestFocus);
+                break;
+            }
+        }
     }
 
     private static void showFavoriteTeamsDialog(final MainActivity host, final Runnable onUpdated) {

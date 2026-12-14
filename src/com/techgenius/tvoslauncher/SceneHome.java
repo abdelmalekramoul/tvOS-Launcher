@@ -92,11 +92,23 @@ final class SceneHome {
     android.widget.HorizontalScrollView shelfScroll;
     LinearLayout shelfRow;
     final List<View> shelfCards = new ArrayList<>();
+    LinearLayout recBox;
+    TextView recHeader;
+    android.widget.HorizontalScrollView recScroll;
+    LinearLayout recRow;
+    final List<View> recCards = new ArrayList<>();
+    final List<WatchCardData> recData = new ArrayList<>();
+    private long lastRecLoad;
+    private int recLoadGen;
     FrameLayout dashboardBox;
     final List<View> dashboardCards = new ArrayList<>();
     private int focusedDashboardIdx = 0;
     private boolean dashboardHiding;
+    private String pinnedShelfPkg;
+    private View pinnedShelfTile;
+    private View prayerCard;
     static final int MAX_SHELF_ITEMS = 5;
+    static final int MAX_REC_ITEMS = 10;
     private final Map<String, List<WatchCardData>> pkgWatchCache = new java.util.concurrent.ConcurrentHashMap<>();
     private final android.util.LruCache<String, Bitmap> shelfThumbs = new android.util.LruCache<>(32);
     private View activeShelfTile;
@@ -123,6 +135,7 @@ final class SceneHome {
     boolean backDownInHome = false;
     int focusedDockIdx = 0;
     int focusedShelfIdx = 0;
+    int focusedRecIdx = 0;
     int moveDockIdx = -1;
     int currentDockCols = 12;
     int currentMaxSingleRowApps = 10;
@@ -167,8 +180,10 @@ final class SceneHome {
         this.overlay.setClipToPadding(false);
 
         buildTopBar();
+        buildRecommendationsBox();
         buildKeepWatchingShelf();
         buildDashboardBox();
+        buildPrayerPanel();
         buildBottomDock();
         nuvioCloud = new NuvioCloud(host);
         stremioCloud = new StremioCloud(host);
@@ -192,6 +207,10 @@ final class SceneHome {
     void onWatchPopupsResume(String returnedFrom) {
         // Home pressed / launcher resumed: rows reappear in place, without the entrance slide.
         suppressCwAnimUntil = android.os.SystemClock.uptimeMillis() + 700L;
+        // Coming back from YouTube: its recommendations and CW rows may have changed.
+        if (returnedFrom != null && MediaWatchService.Store.isYouTubePkg(returnedFrom)) {
+            lastRecLoad = 0;
+        }
         for (WatchPopup p : watchPopups) p.onLauncherResume(returnedFrom != null && p.owns(returnedFrom));
     }
 
@@ -288,8 +307,7 @@ final class SceneHome {
             v.animate().scaleX(has ? 1.05f : 1f).scaleY(has ? 1.05f : 1f)
                     .setDuration(180).setInterpolator(MainActivity.LIFT).start();
             if (has) {
-                hideShelf();
-                showDashboard();
+                keepContentVisibleOnFocusMove();
             } else {
                 overlay.post(this::syncDashboardIfFocusChanged);
             }
@@ -346,8 +364,7 @@ final class SceneHome {
             v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f)
                     .setDuration(180).setInterpolator(MainActivity.LIFT).start();
             if (has) {
-                hideShelf();
-                showDashboard();
+                keepContentVisibleOnFocusMove();
             } else {
                 overlay.post(this::syncDashboardIfFocusChanged);
             }
@@ -390,8 +407,7 @@ final class SceneHome {
             v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f)
                     .setDuration(180).setInterpolator(MainActivity.LIFT).start();
             if (has) {
-                hideShelf();
-                showDashboard();
+                keepContentVisibleOnFocusMove();
             } else {
                 overlay.post(this::syncDashboardIfFocusChanged);
             }
@@ -444,8 +460,7 @@ final class SceneHome {
             v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f)
                     .setDuration(180).setInterpolator(MainActivity.LIFT).start();
             if (has) {
-                hideShelf();
-                showDashboard();
+                keepContentVisibleOnFocusMove();
             } else {
                 overlay.post(this::syncDashboardIfFocusChanged);
             }
@@ -534,6 +549,12 @@ final class SceneHome {
     static final float SHELF_LEFT_DP = 40, SHELF_TOP_DP = 336, SHELF_HEADER_GAP_DP = 7;
     static final float SHELF_CARD_W_DP = 282, SHELF_CARD_H_DP = 64, SHELF_CARD_GAP_DP = 12;
 
+    /** Google-TV-style pinned content column: [Recommended] / [Continue watching] / [widgets]. */
+    static final float PRAYER_W_DP = 210, PRAYER_GAP_DP = 14, PRAYER_RIGHT_DP = 40;
+    static final float DASH_CARD_H_DP = 88;
+    static final float LANDSCAPE_GAP_DP = 12;
+    int shelfCardW = 0, shelfCardH = 0, recCardW = 0, recCardH = 0;
+
     private int getDockClearTopPx() {
         int rows = dockRowTileIndices.isEmpty() ? Scenes.getDockRows(host) : dockRowTileIndices.size();
         rows = Math.max(1, Math.min(3, rows));
@@ -564,22 +585,315 @@ final class SceneHome {
     }
 
     void updateShelfAndDashboardTopMargin() {
-        int topPx = getShelfTopPx();
-        if (shelfBox != null && shelfBox.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-            FrameLayout.LayoutParams slp = (FrameLayout.LayoutParams) shelfBox.getLayoutParams();
-            if (slp.topMargin != topPx) {
-                slp.topMargin = topPx;
-                shelfBox.setLayoutParams(slp);
+        updateContentLayout();
+    }
+
+    private boolean isPrayerPanelEnabled() {
+        return HomeDashboard.isEnabled(host) && HomeDashboard.isWidgetPrayerEnabled(host);
+    }
+
+    private boolean isContentBlocked() {
+        return moreExpanded || moveDockIdx >= 0 || sheetLayer != null
+                || host.menuLayer != null || isAnyPopupShowing();
+    }
+
+    /** Focusing the top bar must not tear the pinned rows down (Google TV keeps them visible). */
+    private void keepContentVisibleOnFocusMove() {
+        if (pinnedShelfPkg == null) {
+            hideShelf();
+            if (HomeDashboard.isEnabled(host)) showDashboard();
+            return;
+        }
+        if (HomeDashboard.isEnabled(host)) showDashboard();
+        ensurePinnedShelfVisible();
+        updateContentLayout();
+    }
+
+    private int contentWidthPx() {
+        int used = dp(SHELF_LEFT_DP) + dp(SHELF_LEFT_DP)
+                + (isPrayerPanelEnabled() ? dp(PRAYER_W_DP + PRAYER_GAP_DP) : 0);
+        return Math.max(dp(260), host.screenW - used);
+    }
+
+    private int dashboardCardHeightPx() {
+        return dp(DASH_CARD_H_DP);
+    }
+
+    private int dashboardOuterHeightPx() {
+        // HomeDashboard adds 6dp padding above and below its card when the row scrolls.
+        return dashboardCardHeightPx() + dp(12);
+    }
+
+    private int dashboardTopPx() {
+        int bottom = getDockClearTopPx() - dp(8);
+        if (!HomeDashboard.isEnabled(host)) return bottom;
+        return Math.max(dp(120), bottom - dashboardOuterHeightPx());
+    }
+
+    private void setRowBounds(View box, int top) {
+        if (box == null || !(box.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) box.getLayoutParams();
+        int pad = box == dashboardBox ? 0 : dp(SHELF_HEADER_GAP_DP);
+        int right = dp(SHELF_LEFT_DP) + pad
+                + (isPrayerPanelEnabled() ? dp(PRAYER_W_DP + PRAYER_GAP_DP) : 0);
+        lp.leftMargin = dp(SHELF_LEFT_DP) - pad;
+        lp.rightMargin = right - pad * 2;
+        lp.topMargin = top;
+        box.setLayoutParams(lp);
+    }
+
+    private void setRowTop(View box, int top) {
+        if (box == null || !(box.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) box.getLayoutParams();
+        if (lp.topMargin != top) {
+            lp.topMargin = top;
+            box.setLayoutParams(lp);
+        }
+    }
+
+    private void computeRowMetrics(boolean hasShelf, boolean hasRec) {
+        int dashTop = dashboardTopPx();
+        int gap = dp(8);
+        int minTop = dp(80); // keep clear of the top bar
+        int chrome = dp(30); // header + row padding
+        int available = Math.max(0, dashTop - gap * 2 - minTop);
+
+        int newShelfH = 0;
+        int newRecH = 0;
+        if (hasShelf && hasRec) {
+            int cardsBudget = available - chrome * 2;
+            if (cardsBudget < dp(150)) {
+                hasRec = false;
+            } else {
+                newShelfH = Math.round(cardsBudget * 0.55f);
+                newShelfH = Math.max(dp(70), Math.min(dp(112), newShelfH));
+                newRecH = cardsBudget - newShelfH;
+                if (newRecH < dp(58)) {
+                    newRecH = dp(58);
+                    newShelfH = Math.max(dp(64), cardsBudget - newRecH);
+                }
+                if (newRecH > dp(100)) newRecH = dp(100);
+                if (newShelfH + newRecH < cardsBudget && newShelfH < dp(118)) {
+                    newShelfH = Math.min(dp(118), cardsBudget - newRecH);
+                }
             }
         }
-        if (dashboardBox != null && dashboardBox.getLayoutParams() instanceof FrameLayout.LayoutParams) {
-            FrameLayout.LayoutParams dlp = (FrameLayout.LayoutParams) dashboardBox.getLayoutParams();
-            int dbTop = getDashboardTopPx();
-            if (dlp.topMargin != dbTop) {
-                dlp.topMargin = dbTop;
-                dashboardBox.setLayoutParams(dlp);
+        if (hasShelf && !hasRec) {
+            newShelfH = Math.max(dp(64), Math.min(dp(118), available - chrome));
+        } else if (!hasShelf && hasRec) {
+            newRecH = Math.max(dp(58), Math.min(dp(108), available - chrome));
+        }
+        shelfCardH = newShelfH;
+        shelfCardW = newShelfH > 0 ? Math.round(newShelfH * 16f / 9f) : 0;
+        recCardH = newRecH;
+        recCardW = newRecH > 0 ? Math.round(newRecH * 16f / 9f) : 0;
+    }
+
+    private void updateContentLayout() {
+        if (shelfBox == null) return;
+        boolean hasShelf = host.cwEnabled() && (isShelfShowing()
+                || (pinnedShelfPkg != null && pkgWatchCache.get(pinnedShelfPkg) != null
+                && !pkgWatchCache.get(pinnedShelfPkg).isEmpty()));
+        boolean hasRec = !recData.isEmpty();
+        int oldShelfH = shelfCardH, oldRecH = recCardH;
+        computeRowMetrics(hasShelf, hasRec);
+        applyRowPositions();
+        // Card dimensions can change when the dock height, prayer panel or rows change.
+        // Rebuild the visible rows once with the new dimensions.
+        if (shelfCardH != oldShelfH && hasShelf && isShelfShowing() && pinnedShelfPkg != null) {
+            List<WatchCardData> cached = pkgWatchCache.get(pinnedShelfPkg);
+            if (cached != null) populateWatchRow(pinnedShelfPkg, cached);
+        }
+        if (recCardH != oldRecH && hasRec && isRecShowing()) {
+            populateRecommendationRow();
+        }
+    }
+
+    private void applyRowPositions() {
+        if (shelfBox == null) return;
+        int gap = dp(8);
+        int dashTop = dashboardTopPx();
+        int dashH = dashboardOuterHeightPx();
+
+        setRowBounds(dashboardBox, dashTop);
+        setRowBounds(shelfBox, dashboardTopPx());
+        setRowBounds(recBox, dashboardTopPx());
+
+        int bottom = dashTop - gap;
+        boolean shelfVisible = isShelfShowing();
+        boolean recVisible = isRecShowing();
+
+        int shelfTotal = dp(26) + shelfCardH;
+        int recTotal = dp(26) + recCardH;
+        int shelfTop = bottom - shelfTotal;
+        int recTop = shelfTop - gap - recTotal;
+        if (shelfVisible) {
+            setRowTop(shelfBox, shelfTop);
+            bottom = shelfTop - gap;
+        }
+        if (recVisible) {
+            recTop = bottom - recTotal;
+            setRowTop(recBox, recTop);
+        } else {
+            setRowTop(recBox, shelfTop);
+        }
+
+        int topRow = recVisible ? recTop : (shelfVisible ? shelfTop : dashTop);
+        int dashBottom = (dashboardBox != null && dashboardBox.getVisibility() == View.VISIBLE)
+                ? dashTop + dashH : (getDockClearTopPx() - dp(8));
+        updatePrayerPanelBounds(Math.max(dp(78), topRow), dashBottom);
+    }
+
+    private void updatePrayerPanelBounds(int top, int bottom) {
+        if (prayerCard == null) return;
+        boolean show = isPrayerPanelEnabled() && !isContentBlocked();
+        prayerCard.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) return;
+        int height = Math.max(dp(196), bottom - top);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) prayerCard.getLayoutParams();
+        lp.width = dp(PRAYER_W_DP);
+        lp.height = height;
+        lp.topMargin = top;
+        lp.rightMargin = dp(PRAYER_RIGHT_DP);
+        prayerCard.setLayoutParams(lp);
+    }
+
+    // ------------------------------------------------- pin videos: recommendations + YouTube CW
+
+    private String findYouTubePkg() {
+        for (MainActivity.AppEntry e : dockEntries) {
+            if (e != null && e.pkg != null && MediaWatchService.Store.isYouTubePkg(e.pkg)) return e.pkg;
+        }
+        for (MainActivity.AppEntry e : dockEntries) {
+            if (e != null && e.pkg != null && e.pkg.toLowerCase(java.util.Locale.ROOT).contains("youtube")) {
+                return e.pkg;
             }
         }
+        try {
+            if (host.getPackageManager().getLeanbackLaunchIntentForPackage("com.google.android.youtube.tv") != null) {
+                return "com.google.android.youtube.tv";
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private View findDockTileForPkg(String pkg) {
+        if (pkg == null) return null;
+        for (int i = 0; i < dockEntries.size() && i < dockTiles.size(); i++) {
+            MainActivity.AppEntry e = dockEntries.get(i);
+            if (e != null && pkg.equals(e.pkg)) return dockTiles.get(i);
+        }
+        return null;
+    }
+
+    void refreshRecommendations() {
+        if (recBox == null || !Scenes.isScenesLook(host)) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        // Throttle the (heavy) provider scan even when it returned nothing, otherwise every
+        // focus change/resume would query all YouTube preview programs again.
+        if (lastRecLoad != 0 && now - lastRecLoad < 60_000L) return;
+        lastRecLoad = now;
+        if (moreExpanded) {
+            if (!recData.isEmpty()) {
+                recData.clear();
+                hideRecommendations();
+                updateContentLayout();
+            }
+            return;
+        }
+        final String ytPkg = findYouTubePkg();
+        if (ytPkg == null) {
+            if (!recData.isEmpty()) {
+                recData.clear();
+                hideRecommendations();
+                updateContentLayout();
+            }
+            return;
+        }
+        final int gen = ++recLoadGen;
+        host.io.execute(() -> {
+            List<Suggestions.Item> recs = MediaWatchService.Store.queryYouTubeRecommendations(host, ytPkg, MAX_REC_ITEMS);
+            host.handler.post(() -> {
+                if (gen != recLoadGen) return;
+                recData.clear();
+                for (Suggestions.Item it : recs) {
+                    WatchCardData d = new WatchCardData();
+                    d.pkg = it.pkg;
+                    d.appName = it.pkg != null && !it.pkg.isEmpty() ? host.appLabel(it.pkg) : "";
+                    d.title = it.title;
+                    d.subtitle = it.overview;
+                    d.progress = -1f;
+                    d.backdropUrl = it.backdrop;
+                    d.sourceItem = it;
+                    d.key = it.key;
+                    recData.add(d);
+                }
+                if (recData.isEmpty()) hideRecommendations();
+                else populateRecommendationRow();
+                updateContentLayout();
+            });
+        });
+    }
+
+    private void populateRecommendationRow() {
+        if (recRow == null || recBox == null) return;
+        if (recData.isEmpty()) {
+            hideRecommendations();
+            return;
+        }
+        if (recCardH <= 0) {
+            computeRowMetrics(isShelfShowing(), true);
+        }
+        int cardW = recCardW > 0 ? recCardW : dp(150);
+        int cardH = recCardH > 0 ? recCardH : dp(84);
+        int gap = dp(LANDSCAPE_GAP_DP);
+        int currentSlot = Math.max(0, recCards.indexOf(host.getCurrentFocus()));
+        boolean hadFocus = recCards.contains(host.getCurrentFocus());
+        recRow.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        recRow.removeAllViews();
+        recCards.clear();
+        for (int i = 0; i < recData.size() && i < MAX_REC_ITEMS; i++) {
+            final int idx = i;
+            WatchCardData d = recData.get(i);
+            View card = buildLandscapeCard(d, cardW, cardH, (v, has) -> {
+                if (has) {
+                    focusedRecIdx = idx;
+                    overlay.post(this::restoreContentIfHidden);
+                } else {
+                    overlay.post(this::syncDashboardIfFocusChanged);
+                }
+            }, true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardW, cardH);
+            if (i > 0) lp.leftMargin = gap;
+            recRow.addView(card, lp);
+            recCards.add(card);
+        }
+        recRow.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        boolean wasVisible = recBox.getVisibility() == View.VISIBLE;
+        recBox.setVisibility(View.VISIBLE);
+        if (wasVisible || cwAnimSuppressed()) {
+            recBox.setAlpha(1f);
+            recBox.setTranslationY(0f);
+        } else if (!recCards.isEmpty()) {
+            recBox.setAlpha(0f);
+            recBox.setTranslationY(dp(8));
+            recBox.animate().alpha(1f).translationY(0f)
+                    .setDuration(180).setInterpolator(MainActivity.LIFT).start();
+        }
+        if (hadFocus && !recCards.isEmpty()) {
+            recCards.get(Math.min(currentSlot, recCards.size() - 1)).requestFocus();
+        }
+    }
+
+    private void hideRecommendations() {
+        if (recBox == null) return;
+        recBox.animate().cancel();
+        recBox.setAlpha(1f);
+        recBox.setTranslationY(0f);
+        recBox.setVisibility(View.GONE);
+        if (recRow != null) recRow.removeAllViews();
+        recCards.clear();
     }
 
     private void buildKeepWatchingShelf() {
@@ -632,6 +946,55 @@ final class SceneHome {
         overlay.addView(shelfBox, slp);
     }
 
+    private void buildRecommendationsBox() {
+        int pad = dp(SHELF_HEADER_GAP_DP);
+        recBox = new LinearLayout(host) {
+            @Override public boolean hasOverlappingRendering() { return false; }
+        };
+        recBox.setOrientation(LinearLayout.VERTICAL);
+        recBox.setClipChildren(false);
+        recBox.setClipToPadding(false);
+        recBox.setVisibility(View.GONE);
+
+        recHeader = new TextView(host);
+        Ui.textSize(recHeader, 11.5f);
+        recHeader.setTypeface(Ui.font(host, "semibold"));
+        recHeader.setTextColor(0xC7F4F4F6);
+        recHeader.setShadowLayer(dp(6), 0, dp(1), 0x80000000);
+        recHeader.setText(I18n.resourceString(host, R.string.text_recommendations));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.leftMargin = pad + dp(2);
+        recBox.addView(recHeader, hlp);
+
+        recRow = new LinearLayout(host) {
+            @Override public boolean hasOverlappingRendering() { return false; }
+        };
+        recRow.setOrientation(LinearLayout.HORIZONTAL);
+        recRow.setClipChildren(false);
+        recRow.setClipToPadding(false);
+        recRow.setPadding(pad, pad, pad, pad);
+
+        recScroll = new android.widget.HorizontalScrollView(host);
+        recScroll.setHorizontalScrollBarEnabled(false);
+        recScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        recScroll.setFocusable(false);
+        recScroll.setClipChildren(false);
+        recScroll.setClipToPadding(false);
+        recScroll.addView(recRow, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        recBox.addView(recScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START);
+        rlp.leftMargin = dp(SHELF_LEFT_DP) - pad;
+        rlp.rightMargin = dp(SHELF_LEFT_DP) - pad;
+        rlp.topMargin = dp(60);
+        overlay.addView(recBox, rlp);
+    }
+
     private void buildDashboardBox() {
         dashboardBox = new FrameLayout(host) {
             @Override public boolean hasOverlappingRendering() { return false; }
@@ -648,8 +1011,22 @@ final class SceneHome {
         overlay.addView(dashboardBox, dlp);
     }
 
+    private void buildPrayerPanel() {
+        prayerCard = HomeDashboard.createPrayerSidePanel(host);
+        prayerCard.setVisibility(View.GONE);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                dp(PRAYER_W_DP), dp(240), Gravity.TOP | Gravity.END);
+        lp.rightMargin = dp(PRAYER_RIGHT_DP);
+        lp.topMargin = dp(78);
+        overlay.addView(prayerCard, lp);
+    }
+
     boolean isDashboardShowing() {
         return dashboardBox != null && dashboardBox.getVisibility() == View.VISIBLE && !dashboardHiding && !dashboardCards.isEmpty();
+    }
+
+    boolean isRecShowing() {
+        return recBox != null && recBox.getVisibility() == View.VISIBLE && !recCards.isEmpty();
     }
 
     private boolean isAnyAppDockTileFocused() {
@@ -663,21 +1040,47 @@ final class SceneHome {
     }
 
     void syncDashboardIfFocusChanged() {
-        if (host.menuLayer != null || pendingDockFocusSync != null) {
-            return;
-        }
-        if (!HomeDashboard.isEnabled(host) || moreExpanded || moveDockIdx >= 0 || sheetLayer != null) {
+        if (pendingDockFocusSync != null) return;
+        if (isContentBlocked()) {
+            if (isShelfShowing() || (shelfBox != null && shelfBox.getVisibility() == View.VISIBLE)) hideShelf();
+            if (isRecShowing() || (recBox != null && recBox.getVisibility() == View.VISIBLE)) hideRecommendations();
             hideDashboard();
+            if (prayerCard != null) prayerCard.setVisibility(View.GONE);
             return;
         }
-        View f = host.getCurrentFocus();
-        if (f != null && dashboardCards.contains(f)) {
-            return;
-        }
-        if ((isAnyAppDockTileFocused() && !HomeDashboard.isShowWhenNoCw(host)) || isShelfShowing() || isAnyPopupShowing()) {
+        if (!HomeDashboard.isEnabled(host)) {
             hideDashboard();
         } else {
             showDashboard();
+        }
+        ensurePinnedShelfVisible();
+        if (!recData.isEmpty() && !isRecShowing()) {
+            populateRecommendationRow();
+        }
+        updateContentLayout();
+    }
+
+    private void ensurePinnedShelfVisible() {
+        if (isContentBlocked() || !host.cwEnabled()) return;
+        if (pinnedShelfPkg == null) return;
+        if (isShelfShowing()) return;
+        List<WatchCardData> cached = pkgWatchCache.get(pinnedShelfPkg);
+        if (cached != null && !cached.isEmpty()) {
+            activeShelfPkg = pinnedShelfPkg;
+            activeShelfTile = pinnedShelfTile;
+            populateWatchRow(pinnedShelfPkg, cached);
+        } else if (cached == null) {
+            refreshKeepWatching();
+        }
+    }
+
+    /** Restore the pinned rows after a menu/popup/dialog closes and focus lands on a card. */
+    private void restoreContentIfHidden() {
+        if (isContentBlocked()) return;
+        if ((!recData.isEmpty() && !isRecShowing())
+                || (pinnedShelfPkg != null && !isShelfShowing())
+                || (HomeDashboard.isEnabled(host) && !isDashboardShowing())) {
+            syncDashboardIfFocusChanged();
         }
     }
 
@@ -686,6 +1089,8 @@ final class SceneHome {
             if (dashboardBox != null) dashboardBox.removeAllViews();
             dashboardCards.clear();
             hideDashboardImmediate();
+            if (prayerCard != null) prayerCard.setVisibility(View.GONE);
+            updateContentLayout();
             return;
         }
         if (isDashboardShowing()) {
@@ -695,6 +1100,7 @@ final class SceneHome {
             dashboardCards.clear();
             syncDashboardIfFocusChanged();
         }
+        updateContentLayout();
     }
 
     void refreshDashboardInPlace() {
@@ -706,9 +1112,15 @@ final class SceneHome {
         }
         if (dashboardBox != null && dashboardBox.getChildCount() > 0 && !dashboardCards.isEmpty()) {
             HomeDashboard.refreshCardsInPlace(dashboardCards);
+            if (prayerCard != null) {
+                List<View> side = new ArrayList<>();
+                side.add(prayerCard);
+                HomeDashboard.refreshCardsInPlace(side);
+            }
             if (!isDashboardShowing()) {
                 syncDashboardIfFocusChanged();
             }
+            updateContentLayout();
             return;
         }
         syncDashboardIfFocusChanged();
@@ -753,7 +1165,9 @@ final class SceneHome {
         int focusedIdx = keepFocus ? dashboardCards.indexOf(host.getCurrentFocus()) : -1;
         dashboardBox.removeAllViews();
         dashboardCards.clear();
-        View row = HomeDashboard.buildDashboardView(host, host.glassSource, host.screenW, host.screenH, host.unit, dashboardCards);
+        View row = HomeDashboard.buildDashboardView(host, host.glassSource, host.screenW, host.screenH, host.unit,
+                dashboardCards, java.util.Collections.singleton(HomeDashboard.WIDGET_PRAYER),
+                contentWidthPx(), dashboardCardHeightPx());
         if (row == null || dashboardCards.isEmpty()) {
             hideDashboardImmediate();
             return;
@@ -763,7 +1177,10 @@ final class SceneHome {
             final View card = dashboardCards.get(i);
             final View.OnFocusChangeListener prev = card.getOnFocusChangeListener();
             card.setOnFocusChangeListener((v, has) -> {
-                if (has) focusedDashboardIdx = cardIdx;
+                if (has) {
+                    focusedDashboardIdx = cardIdx;
+                    overlay.post(this::restoreContentIfHidden);
+                }
                 if (prev != null) prev.onFocusChange(v, has);
                 if (!has) overlay.post(this::syncDashboardIfFocusChanged);
             });
@@ -794,6 +1211,7 @@ final class SceneHome {
         if (focusedIdx >= 0 && !dashboardCards.isEmpty()) {
             dashboardCards.get(Math.min(focusedIdx, dashboardCards.size() - 1)).requestFocus();
         }
+        updateContentLayout();
     }
 
     private void focusRememberedDashboardCard() {
@@ -859,8 +1277,37 @@ final class SceneHome {
         if (!host.cwEnabled() || moreExpanded) {
             pkgWatchCache.clear();
             hideShelf();
+            updateContentLayout();
             return;
         }
+
+        // Google-TV-style pinned row: always the YouTube continue-watching list, regardless of
+        // which dock tile currently has focus.
+        final String ytPkg = Scenes.isScenesLook(host) ? findYouTubePkg() : null;
+        if (ytPkg != null) {
+            pinnedShelfPkg = ytPkg;
+            pinnedShelfTile = findDockTileForPkg(ytPkg);
+            final int gen = ++shelfLoadGen;
+            host.io.execute(() -> {
+                List<WatchCardData> cards = loadWatchCardsForPackage(ytPkg);
+                pkgWatchCache.put(ytPkg, cards);
+                host.handler.post(() -> {
+                    if (gen != shelfLoadGen || pinnedShelfPkg == null
+                            || !pinnedShelfPkg.equals(ytPkg) || moreExpanded) return;
+                    activeShelfPkg = ytPkg;
+                    activeShelfTile = pinnedShelfTile;
+                    if (cards.isEmpty()) {
+                        animateShelfOut();
+                    } else {
+                        populateWatchRow(ytPkg, cards);
+                    }
+                    updateContentLayout();
+                });
+            });
+            refreshRecommendations();
+            return;
+        }
+
         final String curPkg = activeShelfPkg;
         final List<String> dockPkgs = new ArrayList<>();
         for (MainActivity.AppEntry e : dockEntries) {
@@ -897,6 +1344,7 @@ final class SceneHome {
                 }
             }
         });
+        refreshRecommendations();
     }
 
     private Runnable pendingDockFocusSync;
@@ -930,6 +1378,15 @@ final class SceneHome {
     }
 
     void onDockTileFocusForShelf(View tile, MainActivity.AppEntry a, boolean isGear, boolean isMore, WatchPopup popup, boolean has) {
+        if (pinnedShelfPkg != null) {
+            // Pinned Google-TV rows: dock focus never swaps the rows out; they stay on screen.
+            if (has && moveDockIdx < 0 && !moreExpanded && !(popup != null && popup.isShowing())) {
+                if (HomeDashboard.isEnabled(host)) showDashboard();
+                ensurePinnedShelfVisible();
+                updateContentLayout();
+            }
+            return;
+        }
         if (has) {
             if (isGear || isMore || a == null || a.pkg == null || a.pkg.isEmpty()) {
                 hideShelf();
@@ -990,6 +1447,7 @@ final class SceneHome {
     }
 
     private void hideShelfIfFocusLeft() {
+        if (pinnedShelfPkg != null) return; // pinned rows never hide just because focus moved
         View f = host.getCurrentFocus();
         if (f != null && (f == activeShelfTile || shelfCards.contains(f)
                 || host.menuLayer != null || sheetLayer != null)) {
@@ -1167,11 +1625,14 @@ final class SceneHome {
             if (!moreExpanded && moveDockIdx < 0 && !isAnyPopupShowing() && HomeDashboard.isShowWhenNoCw(host)) {
                 showDashboard();
             }
+            updateContentLayout();
             return;
         }
-        hideDashboard();
         boolean wasVisible = shelfBox.getVisibility() == View.VISIBLE && !shelfHiding;
         StringBuilder sb = new StringBuilder(pkg).append("::");
+        int cardW = shelfCardW > 0 ? shelfCardW : dp(SHELF_CARD_W_DP);
+        int cardH = shelfCardH > 0 ? shelfCardH : dp(SHELF_CARD_H_DP);
+        sb.append(cardW).append('x').append(cardH).append("::");
         for (int i = 0; i < cards.size() && i < MAX_SHELF_ITEMS; i++) {
             WatchCardData c = cards.get(i);
             sb.append(c.key).append('|').append(c.title).append('|').append(c.subtitle).append('|').append(c.progress).append(';');
@@ -1181,6 +1642,7 @@ final class SceneHome {
             if (forcedFocusSlot >= 0) {
                 shelfCards.get(Math.min(forcedFocusSlot, shelfCards.size() - 1)).requestFocus();
             }
+            updateContentLayout();
             return;
         }
         int currentSlot = shelfCards.indexOf(host.getCurrentFocus());
@@ -1191,13 +1653,18 @@ final class SceneHome {
         shelfRow.removeAllViews();
         shelfCards.clear();
         if (shelfScroll != null) shelfScroll.scrollTo(0, 0);
-        int cardW = dp(SHELF_CARD_W_DP);
-        int cardH = dp(SHELF_CARD_H_DP);
         int gap = dp(SHELF_CARD_GAP_DP);
         for (int i = 0; i < cards.size() && i < MAX_SHELF_ITEMS; i++) {
             final int idx = i;
             WatchCardData data = cards.get(i);
-            View card = buildWatchCard(data, idx, cardW, cardH);
+            View card = buildLandscapeCard(data, cardW, cardH, (v, has) -> {
+                if (has) {
+                    focusedShelfIdx = idx;
+                    overlay.post(this::restoreContentIfHidden);
+                } else {
+                    overlay.post(this::hideShelfIfFocusLeft);
+                }
+            }, true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardW, cardH);
             if (i > 0) lp.leftMargin = gap;
             shelfRow.addView(card, lp);
@@ -1229,6 +1696,7 @@ final class SceneHome {
             shelfCards.get(Math.min(focusedSlot, shelfCards.size() - 1)).requestFocus();
         }
         if (dockBox != null) dockBox.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        updateContentLayout();
     }
 
     View buildWatchCard(WatchCardData d, int index, int cardW, int cardH) {
@@ -1294,6 +1762,134 @@ final class SceneHome {
             lp.height = baseH;
             thumb.setLayoutParams(lp);
         }
+    }
+
+    /**
+     * Large 16:9 card used by the Google-TV-style pinned rows: full-bleed artwork, a bottom
+     * scrim, the app name, the title and (for Continue Watching) a progress bar. Mirrors the
+     * stock launcher's landscape preview tiles rather than the small horizontal glass cards.
+     */
+    View buildLandscapeCard(final WatchCardData d, int cardW, int cardH,
+                            final View.OnFocusChangeListener onFocus, boolean showProgress) {
+        FrameLayout card = new FrameLayout(host) {
+            @Override public boolean hasOverlappingRendering() { return false; }
+        };
+        int r = Math.max(6, Math.min(dp(14), cardH / 6));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(r);
+        bg.setColor(0xFF1A1C22);
+        card.setBackground(bg);
+        card.setOutlineProvider(host.roundedOutline(new float[]{r}));
+        card.setClipToOutline(true);
+        card.setFocusable(true);
+        card.setClickable(true);
+        card.setLongClickable(true);
+
+        GradientDrawable focusRing = new GradientDrawable();
+        focusRing.setCornerRadius(r);
+        focusRing.setColor(Color.TRANSPARENT);
+        focusRing.setStroke(dp(2), Color.WHITE);
+
+        final ImageView thumb = new ImageView(host);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setTag(WATCH_THUMB);
+        card.addView(thumb, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (d.thumb != null) thumb.setImageBitmap(d.thumb);
+
+        View scrim = new View(host);
+        GradientDrawable sg = new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{0xF2000000, 0xB3000000, 0x00000000});
+        scrim.setBackground(sg);
+        card.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(dp(34), Math.round(cardH * 0.62f)),
+                Gravity.BOTTOM));
+
+        LinearLayout body = new LinearLayout(host);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setGravity(Gravity.BOTTOM);
+        int hPad = dp(9);
+        int bPad = Math.max(dp(5), Math.round(cardH * 0.07f));
+        body.setPadding(hPad, 0, hPad, bPad);
+        card.addView(body, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        if (d.appName != null && !d.appName.isEmpty()) {
+            TextView app = new TextView(host);
+            Ui.textSize(app, 7.6f);
+            app.setTypeface(Ui.font(host, "semibold"));
+            app.setTextColor(0xB8FFFFFF);
+            app.setLetterSpacing(0.08f);
+            app.setSingleLine(true);
+            app.setEllipsize(TextUtils.TruncateAt.END);
+            app.setText(d.appName.toUpperCase(I18n.locale(host)));
+            body.addView(app, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+
+        TextView title = new TextView(host);
+        Ui.textSize(title, cardH >= dp(88) ? 11.5f : 10.5f);
+        title.setTypeface(Ui.font(host, "semibold"));
+        title.setTextColor(0xFFF7F7F9);
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setText(d.title != null ? d.title : "");
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(1);
+        body.addView(title, tlp);
+
+        if (showProgress && d.progress > 0) {
+            LinearLayout track = new LinearLayout(host);
+            track.setOrientation(LinearLayout.HORIZONTAL);
+            GradientDrawable trBg = new GradientDrawable();
+            trBg.setCornerRadius(dp(1.5f));
+            trBg.setColor(0x40FFFFFF);
+            track.setBackground(trBg);
+            View fill = new View(host);
+            GradientDrawable flBg = new GradientDrawable();
+            flBg.setCornerRadius(dp(1.5f));
+            flBg.setColor(0xEBFFFFFF);
+            fill.setBackground(flBg);
+            float frac = Math.max(0.04f, Math.min(1f, d.progress));
+            track.addView(fill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, frac));
+            LinearLayout.LayoutParams prlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(2.5f));
+            prlp.topMargin = dp(4);
+            body.addView(track, prlp);
+        }
+
+        if (d.thumb == null && d.backdropUrl != null && !d.backdropUrl.isEmpty()) {
+            final String url = d.backdropUrl;
+            host.io.execute(() -> {
+                Bitmap b = shelfThumbs.get(url);
+                if (b == null) {
+                    b = Suggestions.image(host, url, "w780", Math.max(360, cardH * 4));
+                    if (b != null) shelfThumbs.put(url, b);
+                }
+                if (b != null) {
+                    final Bitmap bmp = b;
+                    d.thumb = bmp;
+                    host.handler.post(() -> {
+                        if (thumb.isAttachedToWindow()) thumb.setImageBitmap(bmp);
+                    });
+                }
+            });
+        }
+
+        card.setOnFocusChangeListener((v, has) -> {
+            v.setForeground(has ? focusRing : null);
+            v.animate().scaleX(has ? 1.035f : 1f).scaleY(has ? 1.035f : 1f)
+                    .translationY(has ? -dp(2) : 0)
+                    .setDuration(180).setInterpolator(MainActivity.LIFT).start();
+            if (onFocus != null) onFocus.onFocusChange(v, has);
+        });
+        card.setOnClickListener(v -> openWatchCard(d));
+        card.setOnLongClickListener(v -> {
+            showWatchCardMenu(v, d);
+            return true;
+        });
+        return card;
     }
 
     /**
@@ -3856,12 +4452,14 @@ final class SceneHome {
             }
             if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (down) {
-                    if (isDashboardShowing() && !dashboardCards.isEmpty()) {
-                        focusRememberedDashboardCard();
-                    } else if (shelfBox.getVisibility() == View.VISIBLE && !shelfCards.isEmpty()) {
+                    if (isRecShowing()) {
+                        recCards.get(Math.min(focusedRecIdx, recCards.size() - 1)).requestFocus();
+                    } else if (isShelfShowing()) {
                         cwSourceDockIdx = -1;
                         cwSourceDockRow = -1;
-                        shelfCards.get(shelfCards.size() - 1).requestFocus();
+                        shelfCards.get(0).requestFocus();
+                    } else if (isDashboardShowing()) {
+                        focusRememberedDashboardCard();
                     } else {
                         focusDock(focusedDockIdx);
                     }
@@ -3893,11 +4491,25 @@ final class SceneHome {
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                if (down && dbIdx + 1 < dashboardCards.size()) dashboardCards.get(dbIdx + 1).requestFocus();
+                if (down) {
+                    if (dbIdx + 1 < dashboardCards.size()) {
+                        dashboardCards.get(dbIdx + 1).requestFocus();
+                    } else if (prayerCard != null && prayerCard.getVisibility() == View.VISIBLE) {
+                        prayerCard.requestFocus();
+                    }
+                }
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_UP) {
-                if (down) moonBtn.requestFocus();
+                if (down) {
+                    if (isShelfShowing()) {
+                        shelfCards.get(Math.min(focusedShelfIdx, shelfCards.size() - 1)).requestFocus();
+                    } else if (isRecShowing()) {
+                        recCards.get(Math.min(focusedRecIdx, recCards.size() - 1)).requestFocus();
+                    } else {
+                        moonBtn.requestFocus();
+                    }
+                }
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -3925,6 +4537,66 @@ final class SceneHome {
             }
         }
 
+        // Prayer side panel navigation (right rail)
+        if (f == prayerCard) {
+            if (k == KeyEvent.KEYCODE_DPAD_UP) {
+                if (down) moonBtn.requestFocus();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (down) focusDock(focusedDockIdx);
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (down) {
+                    if (isDashboardShowing()) focusRememberedDashboardCard();
+                    else if (isShelfShowing()) shelfCards.get(0).requestFocus();
+                    else if (isRecShowing()) recCards.get(0).requestFocus();
+                    else moonBtn.requestFocus();
+                }
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
+            if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) return false;
+        }
+
+        // YouTube recommendations row
+        int rIdx = recCards.indexOf(f);
+        if (rIdx >= 0) {
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (down && rIdx > 0) recCards.get(rIdx - 1).requestFocus();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (down) {
+                    if (rIdx + 1 < recCards.size()) {
+                        recCards.get(rIdx + 1).requestFocus();
+                    } else if (prayerCard != null && prayerCard.getVisibility() == View.VISIBLE) {
+                        prayerCard.requestFocus();
+                    }
+                }
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_UP) {
+                if (down) moonBtn.requestFocus();
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (down) {
+                    if (isShelfShowing()) {
+                        cwSourceDockIdx = -1;
+                        cwSourceDockRow = -1;
+                        shelfCards.get(Math.min(rIdx, shelfCards.size() - 1)).requestFocus();
+                    } else if (isDashboardShowing()) {
+                        focusRememberedDashboardCard();
+                    } else {
+                        focusDock(focusedDockIdx);
+                    }
+                }
+                return true;
+            }
+        }
+
         // Keep Watching Shelf navigation
         int sIdx = shelfCards.indexOf(f);
         if (sIdx >= 0) {
@@ -3933,7 +4605,13 @@ final class SceneHome {
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                if (down && sIdx + 1 < shelfCards.size()) shelfCards.get(sIdx + 1).requestFocus();
+                if (down) {
+                    if (sIdx + 1 < shelfCards.size()) {
+                        shelfCards.get(sIdx + 1).requestFocus();
+                    } else if (prayerCard != null && prayerCard.getVisibility() == View.VISIBLE) {
+                        prayerCard.requestFocus();
+                    }
+                }
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_UP) {
@@ -3947,6 +4625,8 @@ final class SceneHome {
                         } else {
                             moonBtn.requestFocus();
                         }
+                    } else if (isRecShowing()) {
+                        recCards.get(Math.min(sIdx, recCards.size() - 1)).requestFocus();
                     } else {
                         cwSourceDockRow = -1;
                         cwSourceDockIdx = -1;
@@ -3957,11 +4637,15 @@ final class SceneHome {
             }
             if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
                 if (down) {
-                    int retIdx = (cwSourceDockIdx >= 0 && cwSourceDockIdx < dockTiles.size())
-                            ? cwSourceDockIdx : focusedDockIdx;
-                    cwSourceDockRow = -1;
-                    cwSourceDockIdx = -1;
-                    focusDock(retIdx);
+                    if (isDashboardShowing()) {
+                        focusRememberedDashboardCard();
+                    } else {
+                        int retIdx = (cwSourceDockIdx >= 0 && cwSourceDockIdx < dockTiles.size())
+                                ? cwSourceDockIdx : focusedDockIdx;
+                        cwSourceDockRow = -1;
+                        cwSourceDockIdx = -1;
+                        focusDock(retIdx);
+                    }
                 }
                 return true;
             }
@@ -3987,16 +4671,16 @@ final class SceneHome {
                         // Moved into the continue-watching popup above the tile.
                         cwSourceDockIdx = dIdx;
                         cwSourceDockRow = curRow;
-                    } else if (shelfBox.getVisibility() == View.VISIBLE && !shelfCards.isEmpty() && !shelfHiding) {
-                        // Option B: 1st UP enters this app's Continue Watching; 2nd UP from CW climbs to row above (or Top Bar on Row 1).
-                        cwSourceDockIdx = dIdx;
-                        cwSourceDockRow = curRow;
-                        shelfCards.get(0).requestFocus();
                     } else if (curRow > 0) {
                         int aboveIdx = findNearestDockTileInRow(curRow - 1, dIdx);
                         if (aboveIdx >= 0) focusDock(aboveIdx);
                     } else if (isDashboardShowing() && !dashboardCards.isEmpty()) {
+                        // Closest row above the dock is the widget row (football lives here).
                         focusRememberedDashboardCard();
+                    } else if (isShelfShowing()) {
+                        cwSourceDockIdx = dIdx;
+                        cwSourceDockRow = curRow;
+                        shelfCards.get(0).requestFocus();
                     } else {
                         moonBtn.requestFocus();
                     }

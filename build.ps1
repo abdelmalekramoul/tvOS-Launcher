@@ -22,7 +22,8 @@ if ($env:JAVA_HOME) {
 }
 
 $SDK = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } elseif ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { "$env:LOCALAPPDATA\Android\Sdk" }
-$BT = "$SDK\build-tools\34.0.0"
+$BT = "$SDK\build-tools\35.0.0"
+if (-not (Test-Path "$BT\d8.bat")) { $BT = "$SDK\build-tools\34.0.0" }
 $JAR = "$SDK\platforms\android-34\android.jar"
 
 if (Test-Path "build") { Get-ChildItem -Path "build" | Remove-Item -Recurse -Force }
@@ -33,7 +34,7 @@ if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 
 & "$BT\aapt2.exe" link -o build\linked.apk -I "$JAR" --manifest AndroidManifest.xml `
     --java build\gen --min-sdk-version 23 --target-sdk-version 34 `
-    --version-code 19 --version-name "2.5.0" build\res.zip
+    --version-code 20 --version-name "2.6.0" build\res.zip
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
 # Preserve dynamic getIdentifier() drawable names (provider_*) while collapsing long string key names
@@ -89,6 +90,19 @@ try {
 if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }
 
 $KS = "debug.keystore"
+if ($env:RELEASE_KEYSTORE -and (Test-Path $env:RELEASE_KEYSTORE)) {
+    if (-not $env:RELEASE_KEYSTORE_PASS) { throw "Set RELEASE_KEYSTORE_PASS for $env:RELEASE_KEYSTORE" }
+    $keyAlias = if ($env:RELEASE_KEY_ALIAS) { $env:RELEASE_KEY_ALIAS } else { "tvos-release" }
+    $keyPass = if ($env:RELEASE_KEY_PASSWORD) { $env:RELEASE_KEY_PASSWORD } else { $env:RELEASE_KEYSTORE_PASS }
+    & "$BT\apksigner.bat" sign --ks $env:RELEASE_KEYSTORE `
+        --ks-pass "pass:$env:RELEASE_KEYSTORE_PASS" --ks-key-alias $keyAlias `
+        --key-pass "pass:$keyPass" `
+        --out build\tvos-home.apk build\aligned.apk
+    if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
+    Write-Host "Signed with the release key"
+    Write-Host "Built build\tvos-home.apk"
+    exit 0
+}
 if (-not (Test-Path $KS)) {
     & keytool -genkeypair -keystore $KS -storepass android -keypass android -alias debug `
         -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=tvOS Launcher debug" | Out-Null

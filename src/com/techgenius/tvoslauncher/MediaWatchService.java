@@ -1298,7 +1298,8 @@ public class MediaWatchService extends NotificationListenerService {
                 Map<Long, String> channelLinks,
                 Map<Long, Boolean> channelPriority,
                 java.util.Set<Long> seenPpIds,
-                List<RawTvProgram> rows) {
+                List<RawTvProgram> rows,
+                boolean includeYouTubeUnplayed) {
             int added = 0;
             if (ppCur == null) return 0;
             while (ppCur.moveToNext()) {
@@ -1322,7 +1323,7 @@ public class MediaWatchService extends NotificationListenerService {
                 // YouTube publishes unrelated old recommended/trending videos in preview_program;
                 // only include YouTube preview rows that have playback progress or a priority CW channel.
                 boolean isYouTube = effPkg.startsWith("com.google.android.youtube");
-                if (isYouTube && pos <= 0 && !isPriCh) continue;
+                if (isYouTube && !includeYouTubeUnplayed && pos <= 0 && !isPriCh) continue;
 
                 int bucket = (pos > 0) ? 1 : (isPriCh ? 2 : 3);
                 RawTvProgram r = parseTvProgramRow(ppCur, pkg, chName, chLink, bucket);
@@ -1453,7 +1454,7 @@ public class MediaWatchService extends NotificationListenerService {
                             .buildUpon().appendQueryParameter("channel", String.valueOf(cidObj)).build();
                     ppChCur = c.getContentResolver().query(ppChUri, null, null, null, null);
                     ppAdded += collectPreviewProgramRows(
-                            ppChCur, pkg, false, channelNames, channelLinks, channelPriority, seenPpIds, rows);
+                            ppChCur, pkg, false, channelNames, channelLinks, channelPriority, seenPpIds, rows, false);
                 } catch (Throwable t) {
                     android.util.Log.w("tvOSLauncher", "preview_program?channel query failed for cid=" + cidObj + ": " + t);
                 } finally {
@@ -1469,7 +1470,7 @@ public class MediaWatchService extends NotificationListenerService {
                     android.net.Uri ppUri = android.net.Uri.parse("content://android.media.tv/preview_program");
                     ppAllCur = c.getContentResolver().query(ppUri, null, null, null, null);
                     ppAdded += collectPreviewProgramRows(
-                            ppAllCur, pkg, true, channelNames, channelLinks, channelPriority, seenPpIds, rows);
+                            ppAllCur, pkg, true, channelNames, channelLinks, channelPriority, seenPpIds, rows, false);
                 } catch (Throwable t) {
                     android.util.Log.w("tvOSLauncher", "preview_program query failed for " + pkg + ": " + t);
                 } finally {
@@ -1487,7 +1488,7 @@ public class MediaWatchService extends NotificationListenerService {
                                 .buildUpon().appendQueryParameter("package", queryPkg).build();
                         ppCur = c.getContentResolver().query(ppUri, null, null, null, null);
                         collectPreviewProgramRows(
-                                ppCur, pkg, false, channelNames, channelLinks, channelPriority, seenPpIds, rows);
+                                ppCur, pkg, false, channelNames, channelLinks, channelPriority, seenPpIds, rows, false);
                     } catch (Throwable t) {
                         android.util.Log.w("tvOSLauncher", "preview_program?package query failed for " + queryPkg + ": " + t);
                     } finally {
@@ -1514,6 +1515,143 @@ public class MediaWatchService extends NotificationListenerService {
             for (RawTvProgram r : rows) {
                 if (out.size() >= max) break;
                 out.add(toSuggestionItem(r));
+            }
+            return out;
+        }
+
+        /**
+         * YouTube "Recommended" videos: the unplayed preview_program rows the YouTube TV app
+         * publishes to the Android TV home screen (Google TV uses the same provider rows for
+         * its "Recommended for you" shelf). Played rows (with progress) belong to Continue
+         * Watching instead, so they are left out here.
+         */
+        static List<Suggestions.Item> queryYouTubeRecommendations(Context c, String pkg, int max) {
+            List<Suggestions.Item> out = new ArrayList<>();
+            if (c == null || pkg == null || pkg.isEmpty() || max <= 0) return out;
+
+            List<Long> channelIds = new ArrayList<>();
+            Map<Long, String> channelNames = new HashMap<>();
+            Map<Long, String> channelLinks = new HashMap<>();
+            Map<Long, Boolean> channelPriority = new HashMap<>();
+            android.database.Cursor chAllCur = null;
+            try {
+                chAllCur = c.getContentResolver().query(
+                        android.net.Uri.parse("content://android.media.tv/channel"), null, null, null, null);
+                if (chAllCur != null) {
+                    while (chAllCur.moveToNext()) {
+                        String rowPkg = colStr(chAllCur, "package_name");
+                        if (!matchesPackage(pkg, rowPkg)) continue;
+                        collectChannelRow(chAllCur, channelIds, channelNames, channelLinks, channelPriority);
+                    }
+                }
+            } catch (Throwable t) {
+                android.util.Log.w("tvOSLauncher", "yt-recs channel query failed: " + t);
+            } finally {
+                if (chAllCur != null) {
+                    try { chAllCur.close(); } catch (Throwable ignored) { }
+                }
+            }
+            if (channelIds.isEmpty()) {
+                for (String queryPkg : packageCandidates(pkg)) {
+                    android.database.Cursor chCur = null;
+                    try {
+                        android.net.Uri chUri = android.net.Uri.parse("content://android.media.tv/channel")
+                                .buildUpon().appendQueryParameter("package", queryPkg).build();
+                        chCur = c.getContentResolver().query(chUri, null, null, null, null);
+                        if (chCur != null) {
+                            while (chCur.moveToNext()) {
+                                collectChannelRow(chCur, channelIds, channelNames, channelLinks, channelPriority);
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    } finally {
+                        if (chCur != null) {
+                            try { chCur.close(); } catch (Throwable ignored) { }
+                        }
+                    }
+                }
+            }
+
+            List<RawTvProgram> rows = new ArrayList<>();
+            java.util.Set<Long> seenPpIds = new java.util.HashSet<>();
+            for (Long cidObj : channelIds) {
+                android.database.Cursor ppCur = null;
+                try {
+                    android.net.Uri ppUri = android.net.Uri.parse("content://android.media.tv/preview_program")
+                            .buildUpon().appendQueryParameter("channel", String.valueOf(cidObj)).build();
+                    ppCur = c.getContentResolver().query(ppUri, null, null, null, null);
+                    collectPreviewProgramRows(ppCur, pkg, false, channelNames, channelLinks,
+                            channelPriority, seenPpIds, rows, true);
+                } catch (Throwable ignored) {
+                } finally {
+                    if (ppCur != null) {
+                        try { ppCur.close(); } catch (Throwable ignored) { }
+                    }
+                }
+            }
+            if (rows.isEmpty()) {
+                android.database.Cursor ppCur = null;
+                try {
+                    ppCur = c.getContentResolver().query(
+                            android.net.Uri.parse("content://android.media.tv/preview_program"), null, null, null, null);
+                    collectPreviewProgramRows(ppCur, pkg, true, channelNames, channelLinks,
+                            channelPriority, seenPpIds, rows, true);
+                } catch (Throwable ignored) {
+                } finally {
+                    if (ppCur != null) {
+                        try { ppCur.close(); } catch (Throwable ignored) { }
+                    }
+                }
+            }
+            if (rows.isEmpty()) {
+                for (String queryPkg : packageCandidates(pkg)) {
+                    android.database.Cursor ppCur = null;
+                    try {
+                        android.net.Uri ppUri = android.net.Uri.parse("content://android.media.tv/preview_program")
+                                .buildUpon().appendQueryParameter("package", queryPkg).build();
+                        ppCur = c.getContentResolver().query(ppUri, null, null, null, null);
+                        collectPreviewProgramRows(ppCur, pkg, false, channelNames, channelLinks,
+                                channelPriority, seenPpIds, rows, true);
+                    } catch (Throwable ignored) {
+                    } finally {
+                        if (ppCur != null) {
+                            try { ppCur.close(); } catch (Throwable ignored) { }
+                        }
+                    }
+                }
+            }
+
+            List<RawTvProgram> recs = new ArrayList<>();
+            for (RawTvProgram r : rows) {
+                if (r == null || r.pos > 0) continue; // played items belong to Continue Watching
+                if (r.title == null || r.title.trim().isEmpty()) continue;
+                recs.add(r);
+            }
+            java.util.Collections.sort(recs, (a, b) -> {
+                int w = Integer.compare(b.weight, a.weight);
+                if (w != 0) return w;
+                // Keep the provider's own ordering as much as possible (higher ids are newer).
+                return Long.compare(b.id, a.id);
+            });
+
+            java.util.Set<String> seenTitles = new java.util.HashSet<>();
+            for (RawTvProgram r : recs) {
+                if (out.size() >= max) break;
+                String norm = normalizeTitleKey(r.title);
+                if (norm.isEmpty() || !seenTitles.add(norm)) continue;
+                Suggestions.Item it = toSuggestionItem(r);
+                it.type = "recommend";
+                it.key = r.pkg + "|rec|" + r.id + "|" + r.title;
+                it.id = it.key.hashCode();
+                it.progress = -1f;
+                it.remainingMin = -1;
+                if (it.backdrop == null || it.backdrop.isEmpty()) {
+                    String vid = extractYouTubeVideoId(it.link);
+                    if (!vid.isEmpty()) {
+                        it.backdrop = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg";
+                    }
+                }
+                out.add(it);
             }
             return out;
         }

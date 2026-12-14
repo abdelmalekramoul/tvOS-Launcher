@@ -352,6 +352,7 @@
     <string name="text_custom_wallpapers_unlimited" formatted="false">"CUSTOM WALLPAPERS (UNLIMITED)"</string>
     <string name="text_dark" formatted="false">"Dark"</string>
     <string name="text_dash_football" formatted="false">"Football Matches"</string>
+    <string name="text_competitions" formatted="false">"Competitions"</string>
     <string name="text_dash_latest_releases" formatted="false">"Most Watched"</string>
     <string name="text_dash_news" formatted="false">"Live News"</string>
     <string name="text_dash_prayer_times" formatted="false">"Prayer Times"</string>
