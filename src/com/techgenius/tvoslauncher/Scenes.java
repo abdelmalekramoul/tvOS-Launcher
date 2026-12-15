@@ -360,6 +360,20 @@ public final class Scenes {
         return LOOK_SCENES.equals(getLook(c));
     }
 
+    /** Google TV style home (tall sections that jump, big YouTube cards, widget icons). Scenes look only. */
+    public static boolean isGtvLayout(Context c) {
+        return isScenesLook(c) && prefs(c).getBoolean("gtv_layout", true);
+    }
+
+    public static void setGtvLayout(Context c, boolean on) {
+        prefs(c).edit().putBoolean("gtv_layout", on).apply();
+    }
+
+    /** Look plus layout variant: MainActivity rebuilds itself when this changes. */
+    public static String lookKey(Context c) {
+        return getLook(c) + (isGtvLayout(c) ? "+gtv" : "");
+    }
+
     public static void setLook(Context c, String look) {
         prefs(c).edit().putString("look_mode", LOOK_CLASSIC.equals(look) ? LOOK_CLASSIC : LOOK_SCENES).apply();
     }
@@ -1128,6 +1142,8 @@ public final class Scenes {
         private int weatherCode = -1;
         private boolean lockScreenMode = false;
         private boolean classicClockOnlyMode = false;
+        /** Google TV layout: greeting, date and time sit small at the top left so the rows below get the room. */
+        private boolean gtvHeaderMode = false;
         private boolean lastMaxResSetting = false;
         private int folderFlipCounter = 0;
 
@@ -1266,6 +1282,14 @@ public final class Scenes {
         public void setClassicClockOnlyMode(boolean clockOnly) {
             if (this.classicClockOnlyMode != clockOnly) {
                 this.classicClockOnlyMode = clockOnly;
+                this.cachedFrameKey = null;
+                invalidate();
+            }
+        }
+
+        public void setGtvHeaderMode(boolean on) {
+            if (this.gtvHeaderMode != on) {
+                this.gtvHeaderMode = on;
                 this.cachedFrameKey = null;
                 invalidate();
             }
@@ -1881,7 +1905,7 @@ public final class Scenes {
             int cSlot = Math.max(1, customSlotFromId(baseSceneId(sceneId)));
             return sceneId + "|" + lockScreenMode + "|" + classicClockOnlyMode + "|"
                     + CustomMedia.isMaxResolutionWallpaperEnabled(ctx) + "|"
-                    + isSmallClockEnabled(ctx) + "|"
+                    + isSmallClockEnabled(ctx) + "|" + gtvHeaderMode + "|"
                     + formatTime(ctx) + "|"
                     + I18n.formatSceneDate(ctx, new Date()) + "|"
                     + (lockScreenMode ? "" : (weatherTemp != null ? weatherTemp : "")) + "|"
@@ -2052,7 +2076,12 @@ public final class Scenes {
                 activeClockPos = CLOCK_POS_CENTER;
             }
 
-            boolean smallClockMode = !classicClockOnlyMode && !lockScreenMode && isSmallClockEnabled(ctx);
+            boolean gtvHeader = gtvHeaderMode && !classicClockOnlyMode && !lockScreenMode;
+            if (gtvHeader) {
+                useUserClockPos = true;
+                activeClockPos = CLOCK_POS_LEFT;
+            }
+            boolean smallClockMode = !classicClockOnlyMode && !lockScreenMode && (isSmallClockEnabled(ctx) || gtvHeader);
             boolean isRightAligned = !lockScreenMode && useUserClockPos && CLOCK_POS_RIGHT.equals(activeClockPos);
             float topOffsetU = isRightAligned ? 62f : 19f;
             float baseDateTopU = (classicClockOnlyMode || smallClockMode) ? 45f : sp.dateTopU;

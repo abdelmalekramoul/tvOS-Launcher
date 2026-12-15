@@ -1006,6 +1006,15 @@ public class SettingsActivity extends Activity {
                     selectSection(LOOK_SCENES, true, 1);
                 });
 
+        if (scenesLook) {
+            row(I18n.resourceString(SettingsActivity.this, R.string.gtv_layout_title),
+                    () -> Scenes.isGtvLayout(this) ? I18n.resourceString(SettingsActivity.this, R.string.status_on) : I18n.resourceString(SettingsActivity.this, R.string.status_off),
+                    () -> {
+                        Scenes.setGtvLayout(this, !Scenes.isGtvLayout(this));
+                        refreshAll();
+                    });
+        }
+
         section(I18n.resourceString(SettingsActivity.this, R.string.text_home_screen_widgets));
         row(I18n.resourceString(SettingsActivity.this, R.string.text_home_screen_widget_settings),
                 () -> (HomeDashboard.isEnabled(this) ? I18n.resourceString(SettingsActivity.this, R.string.status_on) : I18n.resourceString(SettingsActivity.this, R.string.status_off)) + "  ›",
