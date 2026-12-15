@@ -3509,21 +3509,17 @@ public final class HomeDashboard {
         leagueBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                String cLg = getSelectedLeague(host);
-                int ni = 0;
-                for (int i = 0; i < LEAGUES.length; i++) {
-                    if (LEAGUES[i][0].equals(cLg)) {
-                        ni = (i + 1) % LEAGUES.length;
-                        break;
-                    }
-                }
-                setSelectedLeague(host, LEAGUES[ni][0]);
-                fetchFootballMatches(host, true, new FootballCallback() {
+                showLeaguePickerDialog(host, new Runnable() {
                     @Override
-                    public void onResult(List<MatchItem> matches) {
-                        if (onUpdated != null) onUpdated.run();
-                        d.dismiss();
-                        showFootballDialog(host, onUpdated, favOnlyFilter);
+                    public void run() {
+                        fetchFootballMatches(host, true, new FootballCallback() {
+                            @Override
+                            public void onResult(List<MatchItem> matches) {
+                                if (onUpdated != null) onUpdated.run();
+                                d.dismiss();
+                                showFootballDialog(host, onUpdated, favOnlyFilter);
+                            }
+                        });
                     }
                 });
             }
@@ -3662,6 +3658,54 @@ public final class HomeDashboard {
 
         presentNativeGlassDialog(host, d, panel);
         filterBtn.requestFocus();
+    }
+
+    /** Every competition in one list; pick one directly instead of cycling through them. */
+    private static void showLeaguePickerDialog(final MainActivity host, final Runnable onPicked) {
+        final Dialog d = createNativeGlassDialog(host);
+        LinearLayout panel = createModalContainer(host, dp(host, 560));
+        TextView title = new TextView(host);
+        title.setText(I18n.resourceString(host, R.string.gtv_choose_league));
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        panel.addView(title);
+
+        LinearLayout col = new LinearLayout(host);
+        col.setOrientation(LinearLayout.VERTICAL);
+        String cur = getSelectedLeague(host);
+        View focusMe = null;
+        for (final String[] lg : LEAGUES) {
+            boolean sel = lg[0].equals(cur);
+            TextView row = createActionPill(host, (sel ? "\u2713  " : "     ") + lg[1]);
+            if (sel) {
+                row.setTextColor(0xFFFDE047);
+                focusMe = row;
+            }
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = dp(host, 6);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    setSelectedLeague(host, lg[0]);
+                    d.dismiss();
+                    if (onPicked != null) onPicked.run();
+                }
+            });
+            col.addView(row, rlp);
+        }
+        addModalScrollList(host, panel, col, 300, 10);
+        presentNativeGlassDialog(host, d, panel);
+        if (focusMe != null) {
+            final View fm = focusMe;
+            fm.post(new Runnable() {
+                @Override
+                public void run() {
+                    fm.requestFocus();
+                }
+            });
+        }
     }
 
     private static void showFavoriteTeamsDialog(final MainActivity host, final Runnable onUpdated) {

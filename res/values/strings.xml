@@ -1794,4 +1794,19 @@
     <string name="gtv_section_apps">Your apps</string>
     <string name="gtv_section_widgets">Widgets</string>
     <string name="gtv_no_continue_watching">Nothing to continue yet. Press OK to open YouTube.</string>
+    <string name="gtv_choose_league">Choose a competition</string>
+    <string name="gtv_section_video">YouTube</string>
+    <string name="gtv_sections_title">Home sections: order and visibility</string>
+    <string name="gtv_apps_layout_title">Apps layout</string>
+    <string name="gtv_show">Show this section</string>
+    <string name="gtv_move_up">Move up</string>
+    <string name="gtv_move_down">Move down</string>
+    <string name="gtv_mode_row">Single row</string>
+    <string name="gtv_mode_grid">Grid like an app drawer</string>
+    <string name="gtv_columns">Columns</string>
+    <string name="gtv_rows">Visible rows</string>
+    <string name="gtv_icon_size">Icon size</string>
+    <string name="gtv_move_app">Move</string>
+    <string name="gtv_move_hint">Use the arrow keys to move the app, OK when done</string>
+    <string name="gtv_apps_note">Long-press an app on the home screen to move, rename, hide or change its icon.</string>
 </resources>

@@ -992,28 +992,35 @@ public class SettingsActivity extends Activity {
         choiceRow(
                 I18n.resourceString(SettingsActivity.this, R.string.text_night_scenes_6b95bc),
                 I18n.resourceString(SettingsActivity.this, R.string.text_a_big_glass_clock_scenes_taking_turns),
-                scenesLook,
+                Scenes.isNightScenesLook(this),
                 () -> {
                     Scenes.setLook(this, Scenes.LOOK_SCENES);
                     selectSection(LOOK_SCENES, true, 0);
                 });
+        choiceRow(
+                I18n.resourceString(SettingsActivity.this, R.string.gtv_layout_title),
+                I18n.resourceString(SettingsActivity.this, R.string.gtv_layout_sub),
+                Scenes.isGtvLayout(this),
+                () -> {
+                    Scenes.setLook(this, Scenes.LOOK_GTV);
+                    selectSection(LOOK_SCENES, true, 1);
+                });
+        if (Scenes.isGtvLayout(this)) {
+            row(I18n.resourceString(SettingsActivity.this, R.string.gtv_sections_title),
+                    () -> "\u203A",
+                    () -> openSubMenu("gtv_sections"));
+            row(I18n.resourceString(SettingsActivity.this, R.string.gtv_apps_layout_title),
+                    () -> GoogleTvHome.appsLayoutSummary(this) + "  \u203A",
+                    () -> openSubMenu("gtv_apps"));
+        }
         choiceRow(
                 I18n.resourceString(SettingsActivity.this, R.string.text_classic),
                 I18n.resourceString(SettingsActivity.this, R.string.text_one_photo_and_a_grid_of_app_banners),
                 !scenesLook,
                 () -> {
                     Scenes.setLook(this, Scenes.LOOK_CLASSIC);
-                    selectSection(LOOK_SCENES, true, 1);
+                    selectSection(LOOK_SCENES, true, 2);
                 });
-
-        if (scenesLook) {
-            row(I18n.resourceString(SettingsActivity.this, R.string.gtv_layout_title),
-                    () -> Scenes.isGtvLayout(this) ? I18n.resourceString(SettingsActivity.this, R.string.status_on) : I18n.resourceString(SettingsActivity.this, R.string.status_off),
-                    () -> {
-                        Scenes.setGtvLayout(this, !Scenes.isGtvLayout(this));
-                        refreshAll();
-                    });
-        }
 
         section(I18n.resourceString(SettingsActivity.this, R.string.text_home_screen_widgets));
         row(I18n.resourceString(SettingsActivity.this, R.string.text_home_screen_widget_settings),
@@ -2607,6 +2614,10 @@ public class SettingsActivity extends Activity {
         if (subId == null) return;
         if ("dock_size".equals(subId)) {
             subMenuDockSize();
+        } else if ("gtv_sections".equals(subId)) {
+            subMenuGtvSections();
+        } else if ("gtv_apps".equals(subId)) {
+            subMenuGtvApps();
         } else if ("home_dashboard".equals(subId)) {
             subMenuHomeDashboard();
         } else if ("releases_countries".equals(subId)) {
@@ -2740,6 +2751,78 @@ public class SettingsActivity extends Activity {
                 .show();
         Ui.setupDialogEditText(et, dlg);
         et.requestFocus();
+    }
+
+    private void subMenuGtvSections() {
+        mainHeadView.setText(I18n.resourceString(SettingsActivity.this, R.string.gtv_sections_title));
+        backSubMenuRow();
+        java.util.List<String> order = GoogleTvHome.sectionOrder(this);
+        for (int i = 0; i < order.size(); i++) {
+            final String id = order.get(i);
+            section((i + 1) + ".  " + GoogleTvHome.sectionTitle(this, id));
+            row(I18n.resourceString(SettingsActivity.this, R.string.gtv_show),
+                    () -> GoogleTvHome.sectionOn(this, id)
+                            ? I18n.resourceString(SettingsActivity.this, R.string.status_on)
+                            : I18n.resourceString(SettingsActivity.this, R.string.status_off),
+                    () -> {
+                        GoogleTvHome.setSectionOn(this, id, !GoogleTvHome.sectionOn(this, id));
+                        rebuildMainRows();
+                    });
+            if (i > 0) {
+                row(I18n.resourceString(SettingsActivity.this, R.string.gtv_move_up), () -> "\u2191", () -> {
+                    GoogleTvHome.moveSection(this, id, -1);
+                    rebuildMainRows();
+                });
+            }
+            if (i < order.size() - 1) {
+                row(I18n.resourceString(SettingsActivity.this, R.string.gtv_move_down), () -> "\u2193", () -> {
+                    GoogleTvHome.moveSection(this, id, 1);
+                    rebuildMainRows();
+                });
+            }
+        }
+    }
+
+    private void subMenuGtvApps() {
+        mainHeadView.setText(I18n.resourceString(SettingsActivity.this, R.string.gtv_apps_layout_title));
+        backSubMenuRow();
+        infoNote(I18n.resourceString(SettingsActivity.this, R.string.gtv_apps_note));
+        boolean grid = GoogleTvHome.gridMode(this);
+        choiceRow(I18n.resourceString(SettingsActivity.this, R.string.gtv_mode_row), "", !grid, () -> {
+            GoogleTvHome.setGridMode(this, false);
+            rebuildMainRows();
+        });
+        choiceRow(I18n.resourceString(SettingsActivity.this, R.string.gtv_mode_grid), "", grid, () -> {
+            GoogleTvHome.setGridMode(this, true);
+            rebuildMainRows();
+        });
+        if (grid) {
+            section(I18n.resourceString(SettingsActivity.this, R.string.gtv_columns));
+            for (int c = 4; c <= 10; c++) {
+                final int v = c;
+                choiceRow(String.valueOf(v), "", GoogleTvHome.cols(this) == v, () -> {
+                    GoogleTvHome.setInt(this, "gtv_cols", v);
+                    rebuildMainRows();
+                });
+            }
+            section(I18n.resourceString(SettingsActivity.this, R.string.gtv_rows));
+            for (int r = 1; r <= 6; r++) {
+                final int v = r;
+                choiceRow(String.valueOf(v), "", GoogleTvHome.rows(this) == v, () -> {
+                    GoogleTvHome.setInt(this, "gtv_rows", v);
+                    rebuildMainRows();
+                });
+            }
+        }
+        section(I18n.resourceString(SettingsActivity.this, R.string.gtv_icon_size));
+        int[] sizes = {70, 85, 100, 115, 130, 150};
+        for (int pct : sizes) {
+            final int v = pct;
+            choiceRow(v + "%", "", GoogleTvHome.iconPct(this) == v, () -> {
+                GoogleTvHome.setInt(this, "gtv_icon_pct", v);
+                rebuildMainRows();
+            });
+        }
     }
 
     private void subMenuDockSize() {

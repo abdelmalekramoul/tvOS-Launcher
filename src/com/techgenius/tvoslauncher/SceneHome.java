@@ -2714,8 +2714,16 @@ final class SceneHome {
             openDockApp(anchor, a);
         });
 
+        if (gtvOn()) {
+            labels.add(I18n.resourceString(host, R.string.gtv_move_app));
+            actions.add(() -> {
+                closeSheetImmediate();
+                gtv.startMove(a);
+            });
+        }
+
         boolean isOverflowHomeApp = host.apps.contains(a);
-        if (isOverflowHomeApp && !host.isSettings(a)) {
+        if (!gtvOn() && isOverflowHomeApp && !host.isSettings(a)) {
             labels.add(I18n.resourceString(host, R.string.legacy_error_remove_from_dock_b27d77465c));
             actions.add(() -> {
                 host.setOtherApp(a, true);
@@ -2728,8 +2736,8 @@ final class SceneHome {
             });
         }
 
-        labels.add(I18n.resourceString(host, R.string.text_show_on_home_screen));
-        actions.add(() -> {
+        if (!gtvOn()) labels.add(I18n.resourceString(host, R.string.text_show_on_home_screen));
+        if (!gtvOn()) actions.add(() -> {
             if (showAppOnHomeDock(a)) {
                 rebuildDock();
                 if (sheetLayer != null) {

@@ -40,6 +40,7 @@ public final class Scenes {
 
     public static final String LOOK_SCENES = "scenes";
     public static final String LOOK_CLASSIC = "classic";
+    public static final String LOOK_GTV = "gtv";
     public static final String CUSTOM_ID = "custom";
     public static final int MAX_CUSTOM_SCENES = 5;
     public static final String[] CUSTOM_IDS = {"custom", "custom_2", "custom_3", "custom_4", "custom_5"};
@@ -357,12 +358,18 @@ public final class Scenes {
     }
 
     public static boolean isScenesLook(Context c) {
+        String l = getLook(c);
+        return LOOK_SCENES.equals(l) || LOOK_GTV.equals(l);
+    }
+
+    /** True only for the Night scenes look (not the Google TV look). */
+    public static boolean isNightScenesLook(Context c) {
         return LOOK_SCENES.equals(getLook(c));
     }
 
     /** Google TV style home (tall sections that jump, big YouTube cards, widget icons). Scenes look only. */
     public static boolean isGtvLayout(Context c) {
-        return isScenesLook(c) && prefs(c).getBoolean("gtv_layout", true);
+        return LOOK_GTV.equals(getLook(c));
     }
 
     public static void setGtvLayout(Context c, boolean on) {
@@ -371,11 +378,11 @@ public final class Scenes {
 
     /** Look plus layout variant: MainActivity rebuilds itself when this changes. */
     public static String lookKey(Context c) {
-        return getLook(c) + (isGtvLayout(c) ? "+gtv" : "");
+        return getLook(c);
     }
 
     public static void setLook(Context c, String look) {
-        prefs(c).edit().putString("look_mode", LOOK_CLASSIC.equals(look) ? LOOK_CLASSIC : LOOK_SCENES).apply();
+        prefs(c).edit().putString("look_mode", LOOK_CLASSIC.equals(look) ? LOOK_CLASSIC : (LOOK_GTV.equals(look) ? LOOK_GTV : LOOK_SCENES)).apply();
     }
 
     public static int getDockScalePercent(Context c) {

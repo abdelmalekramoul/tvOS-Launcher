@@ -1788,4 +1788,19 @@
     <string name="gtv_section_apps">تطبيقاتك</string>
     <string name="gtv_section_widgets">الويدجتس</string>
     <string name="gtv_no_continue_watching">لا يوجد ما تتابعه بعد. اضغط OK لفتح يوتيوب.</string>
+    <string name="gtv_choose_league">اختر الدوري أو البطولة</string>
+    <string name="gtv_section_video">يوتيوب</string>
+    <string name="gtv_sections_title">أقسام الشاشة الرئيسية: الترتيب والإظهار</string>
+    <string name="gtv_apps_layout_title">شكل قائمة التطبيقات</string>
+    <string name="gtv_show">إظهار هذا القسم</string>
+    <string name="gtv_move_up">نقل للأعلى</string>
+    <string name="gtv_move_down">نقل للأسفل</string>
+    <string name="gtv_mode_row">صف واحد</string>
+    <string name="gtv_mode_grid">شبكة مثل درج التطبيقات</string>
+    <string name="gtv_columns">عدد الأعمدة</string>
+    <string name="gtv_rows">عدد الصفوف الظاهرة</string>
+    <string name="gtv_icon_size">حجم الأيقونات</string>
+    <string name="gtv_move_app">نقل</string>
+    <string name="gtv_move_hint">حرّك التطبيق بالأسهم ثم اضغط OK عند الانتهاء</string>
+    <string name="gtv_apps_note">اضغط مطولًا على أي تطبيق في الشاشة الرئيسية لنقله أو إعادة تسميته أو إخفائه أو تغيير أيقونته.</string>
 </resources>

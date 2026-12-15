@@ -1,5 +1,10 @@
 package com.techgenius.tvoslauncher;
 
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Outline;
@@ -54,6 +59,77 @@ final class GoogleTvHome {
     static final int MAX_VIDEOS = 12;
     static final String YT_PKG = "com.google.android.youtube.tv";
 
+    static final String LAUNCHERX = "com.google.android.apps.tv.launcherx";
+    static final String[] SECTION_IDS = {"video", "apps", "widgets"};
+
+    // ---- user settings (per profile) ----
+    private static SharedPreferences gp(Context c) {
+        return Profiles.homePrefs(c);
+    }
+
+    static List<String> sectionOrder(Context c) {
+        List<String> out = new ArrayList<>();
+        String csv = gp(c).getString("gtv_sec_order", "video,apps,widgets");
+        for (String id : csv.split(",")) {
+            id = id.trim();
+            if (!id.isEmpty() && !out.contains(id) && java.util.Arrays.asList(SECTION_IDS).contains(id)) out.add(id);
+        }
+        for (String id : SECTION_IDS) if (!out.contains(id)) out.add(id);
+        return out;
+    }
+
+    static void moveSection(Context c, String id, int dir) {
+        List<String> o = sectionOrder(c);
+        int i = o.indexOf(id);
+        int j = i + dir;
+        if (i < 0 || j < 0 || j >= o.size()) return;
+        o.remove(i);
+        o.add(j, id);
+        gp(c).edit().putString("gtv_sec_order", TextUtils.join(",", o)).apply();
+    }
+
+    static boolean sectionOn(Context c, String id) {
+        return !gp(c).getBoolean("gtv_sec_off_" + id, false);
+    }
+
+    static void setSectionOn(Context c, String id, boolean on) {
+        gp(c).edit().putBoolean("gtv_sec_off_" + id, !on).apply();
+    }
+
+    static String sectionTitle(Context c, String id) {
+        if ("video".equals(id)) return I18n.resourceString(c, R.string.gtv_section_video);
+        if ("apps".equals(id)) return I18n.resourceString(c, R.string.gtv_section_apps);
+        return I18n.resourceString(c, R.string.gtv_section_widgets);
+    }
+
+    static boolean gridMode(Context c) {
+        return "grid".equals(gp(c).getString("gtv_apps_mode", "row"));
+    }
+
+    static void setGridMode(Context c, boolean grid) {
+        gp(c).edit().putString("gtv_apps_mode", grid ? "grid" : "row").apply();
+    }
+
+    static int cols(Context c) {
+        return Math.max(3, Math.min(10, gp(c).getInt("gtv_cols", 8)));
+    }
+
+    static int rows(Context c) {
+        return Math.max(1, Math.min(6, gp(c).getInt("gtv_rows", 3)));
+    }
+
+    static int iconPct(Context c) {
+        return Math.max(60, Math.min(160, gp(c).getInt("gtv_icon_pct", 100)));
+    }
+
+    static void setInt(Context c, String key, int v) {
+        gp(c).edit().putInt(key, v).apply();
+    }
+
+    static String appsLayoutSummary(Context c) {
+        return gridMode(c) ? (cols(c) + " \u00D7 " + rows(c)) : I18n.resourceString(c, R.string.gtv_mode_row);
+    }
+
     final MainActivity host;
     final SceneHome sh;
     final FrameLayout root;
@@ -72,6 +148,9 @@ final class GoogleTvHome {
         int focusIdx = 0;
         int heightPx;
         int topPx;
+        FrameLayout gridHost;       // apps section only: app-drawer style grid
+        LinearLayout gridStack;
+        int gridTopRow = 0;
 
         Section(String id, float itemAreaU) {
             this.id = id;
@@ -117,9 +196,21 @@ final class GoogleTvHome {
             return box.getVisibility() == View.VISIBLE;
         }
 
+        void setItemArea(float u) {
+            ViewGroup.LayoutParams lp = scroll.getLayoutParams();
+            lp.height = dp(u);
+            scroll.setLayoutParams(lp);
+            heightPx = dp(TITLE_H + u + SECTION_GAP);
+            ViewGroup.LayoutParams bl = box.getLayoutParams();
+            if (bl != null && bl.height != heightPx) {
+                bl.height = heightPx;
+                box.setLayoutParams(bl);
+            }
+        }
+
         boolean contains(View v) {
             while (v != null) {
-                if (v == row) return true;
+                if (v == row || (gridStack != null && v == gridStack)) return true;
                 if (!(v.getParent() instanceof View)) return false;
                 v = (View) v.getParent();
             }
@@ -201,6 +292,38 @@ final class GoogleTvHome {
 
     // ------------------------------------------------------------------ state
 
+    private String lastOrderSig = "";
+
+    /** Puts the sections in the user's order. */
+    private void applyOrder() {
+        List<String> ord = sectionOrder(host);
+        String sig = TextUtils.join(",", ord);
+        if (sig.equals(lastOrderSig)) return;
+        lastOrderSig = sig;
+        final List<String> o = ord;
+        java.util.Collections.sort(all, (x, y) -> o.indexOf(x.id) - o.indexOf(y.id));
+        stack.removeAllViews();
+        for (Section s : all) {
+            stack.addView(s.box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, s.heightPx));
+        }
+    }
+
+    private float scale() {
+        return iconPct(host) / 100f;
+    }
+
+    private float iconD() {
+        return ICON * scale();
+    }
+
+    private float iconW() {
+        return iconD() + 14f;
+    }
+
+    private float iconArea() {
+        return ROW_PAD + iconD() + 4f + ICON_LABEL_H + ROW_PAD;
+    }
+
     void setActive(boolean on) {
         active = on;
         root.setVisibility(on ? View.VISIBLE : View.GONE);
@@ -208,6 +331,7 @@ final class GoogleTvHome {
             closePanel(false);
             return;
         }
+        applyOrder();
         refreshApps();
         refreshWidgets();
         refreshYoutube();
@@ -330,6 +454,10 @@ final class GoogleTvHome {
         curSec = s;
         s.focusIdx = i;
         ensureVisible(s, true);
+        if (s == secApps && gridMode(host) && s.gridStack != null) {
+            gridFollow(s, i);
+            return;
+        }
         int sx = s.scroll.getScrollX();
         int sw = s.scroll.getWidth();
         int pad = dp(SIDE);
@@ -383,11 +511,14 @@ final class GoogleTvHome {
                     || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;
         }
 
+        if (moving != null) return moveKey(ev);
+
         View f = host.getCurrentFocus();
         Section s = sectionOf(f);
         if (s == null) return false;
         int i = s.items.indexOf(f);
         if (i < 0) return false;
+        if (s == secApps && gridMode(host) && gridKey(s, i, k, down)) return true;
 
         switch (k) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
@@ -497,8 +628,43 @@ final class GoogleTvHome {
 
     // ------------------------------------------------------------------ apps
 
-    void refreshApps() {
-        if (!active) return;
+    private MainActivity.AppEntry googleTvEntry() {
+        try {
+            PackageManager pm = host.getPackageManager();
+            Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(LAUNCHERX);
+            ResolveInfo ri = pm.resolveActivity(home, 0);
+            Intent launch = null;
+            if (ri != null && ri.activityInfo != null) {
+                launch = new Intent(home).setClassName(ri.activityInfo.packageName, ri.activityInfo.name);
+            } else {
+                launch = pm.getLeanbackLaunchIntentForPackage(LAUNCHERX);
+                if (launch == null) launch = pm.getLaunchIntentForPackage(LAUNCHERX);
+            }
+            if (launch == null) return null;
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            MainActivity.AppEntry e = new MainActivity.AppEntry();
+            e.key = "gtv_launcherx";
+            e.pkg = LAUNCHERX;
+            e.defaultLabel = "Google TV";
+            e.label = MainActivity.getCustomAppName(host, e.key, e.pkg, e.defaultLabel);
+            e.launch = launch;
+            e.system = true;
+            try {
+                e.icon = pm.getApplicationIcon(LAUNCHERX);
+            } catch (Throwable ignored) {
+            }
+            e.color = 0xFF1F6FEB;
+            return e;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private List<MainActivity.AppEntry> poolApps = new ArrayList<>();
+    private String pendingFocusKey;
+    private MainActivity.AppEntry moving;
+
+    private List<MainActivity.AppEntry> buildPool() {
         final List<MainActivity.AppEntry> pool = new ArrayList<>();
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (MainActivity.AppEntry e : host.apps) {
@@ -510,11 +676,186 @@ final class GoogleTvHome {
             if (MainActivity.SETTINGS_KEY.equals(o.key) || MainActivity.TV_SETTINGS.equals(o.pkg)) continue;
             if (o.pkg == null || seen.add(o.pkg)) pool.add(o);
         }
-        secApps.box.setVisibility(View.VISIBLE);
+        if (!seen.contains(LAUNCHERX)) {
+            MainActivity.AppEntry g = googleTvEntry();
+            java.util.Set<String> hidden = host.prefs.getStringSet(MainActivity.PREF_HIDDEN, java.util.Collections.<String>emptySet());
+            if (g != null && !hidden.contains(g.key)) pool.add(g);
+        }
+        // User order first, anything new after it in the launcher's own order.
+        String csv = gp(host).getString("gtv_app_order", "");
+        if (!csv.isEmpty()) {
+            final List<String> ord = java.util.Arrays.asList(csv.split(","));
+            List<MainActivity.AppEntry> known = new ArrayList<>();
+            List<MainActivity.AppEntry> rest = new ArrayList<>();
+            for (MainActivity.AppEntry e : pool) (ord.contains(e.key) ? known : rest).add(e);
+            java.util.Collections.sort(known, (x, y) -> ord.indexOf(x.key) - ord.indexOf(y.key));
+            pool.clear();
+            pool.addAll(known);
+            pool.addAll(rest);
+        }
+        return pool;
+    }
+
+    private void saveAppOrder(List<MainActivity.AppEntry> pool) {
+        StringBuilder sb = new StringBuilder();
+        for (MainActivity.AppEntry e : pool) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(e.key);
+        }
+        gp(host).edit().putString("gtv_app_order", sb.toString()).apply();
+    }
+
+    void refreshApps() {
+        if (!active) return;
+        applyOrder();
+        final boolean grid = gridMode(host);
+        final int cols = cols(host);
+        final int maxRows = rows(host);
+        poolApps = buildPool();
+        final List<MainActivity.AppEntry> pool = poolApps;
+        secApps.box.setVisibility(sectionOn(host, "apps") ? View.VISIBLE : View.GONE);
+        ensureGrid();
+        secApps.scroll.setVisibility(grid ? View.GONE : View.VISIBLE);
+        secApps.gridHost.setVisibility(grid ? View.VISIBLE : View.GONE);
         repopulate(secApps, () -> {
-            for (MainActivity.AppEntry e : pool) addItem(secApps, appItem(e), dp(ICON_W), ICON_GAP - (ICON_W - ICON));
-            addItem(secApps, settingsItem(), dp(ICON_W), ICON_GAP - (ICON_W - ICON));
+            secApps.gridStack.removeAllViews();
+            secApps.gridTopRow = 0;
+            secApps.gridStack.setTranslationY(0);
+            List<View> views = new ArrayList<>();
+            for (MainActivity.AppEntry e : pool) views.add(appItem(e));
+            views.add(settingsItem());
+            if (!grid) {
+                secApps.setItemArea(iconArea());
+                for (View v : views) addItem(secApps, v, dp(iconW()), 4f);
+            } else {
+                int n = views.size();
+                int totalRows = (n + cols - 1) / cols;
+                int shown = Math.max(1, Math.min(maxRows, totalRows));
+                float cellH = iconD() + 4f + ICON_LABEL_H;
+                secApps.setItemArea(ROW_PAD * 2 + shown * cellH);
+                ViewGroup.LayoutParams gl = secApps.gridHost.getLayoutParams();
+                gl.height = secApps.heightPx - dp(TITLE_H) - dp(SECTION_GAP);
+                secApps.gridHost.setLayoutParams(gl);
+                LinearLayout cur = null;
+                for (int i = 0; i < n; i++) {
+                    if (i % cols == 0) {
+                        cur = new LinearLayout(host);
+                        cur.setOrientation(LinearLayout.HORIZONTAL);
+                        cur.setClipChildren(false);
+                        secApps.gridStack.addView(cur, new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT, dp(cellH)));
+                    }
+                    View v = views.get(i);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(iconW()), ViewGroup.LayoutParams.WRAP_CONTENT);
+                    if (i % cols != 0) lp.leftMargin = dp(4f);
+                    cur.addView(v, lp);
+                    secApps.items.add(v);
+                }
+            }
         });
+        if (pendingFocusKey != null) {
+            for (View v : secApps.items) {
+                if (pendingFocusKey.equals(v.getTag())) {
+                    focusItem(secApps, secApps.items.indexOf(v));
+                    break;
+                }
+            }
+            pendingFocusKey = null;
+        }
+    }
+
+    private void ensureGrid() {
+        if (secApps.gridHost != null) return;
+        secApps.gridHost = new FrameLayout(host);
+        secApps.gridHost.setClipChildren(true);
+        secApps.gridHost.setClipToPadding(false);
+        secApps.gridHost.setPadding(dp(SIDE), dp(ROW_PAD), dp(SIDE), dp(ROW_PAD));
+        secApps.gridStack = new LinearLayout(host);
+        secApps.gridStack.setOrientation(LinearLayout.VERTICAL);
+        secApps.gridStack.setClipChildren(false);
+        secApps.gridHost.addView(secApps.gridStack, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        secApps.box.addView(secApps.gridHost, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(100)));
+    }
+
+    /** Called from the app menu: arrows now move this app; OK or Back finishes. */
+    void startMove(MainActivity.AppEntry a) {
+        moving = a;
+        host.toast(I18n.resourceString(host, R.string.gtv_move_hint));
+    }
+
+    private boolean moveKey(KeyEvent ev) {
+        int k = ev.getKeyCode();
+        boolean down = ev.getAction() == KeyEvent.ACTION_DOWN;
+        if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_BACK
+                || k == KeyEvent.KEYCODE_ESCAPE) {
+            if (!down) moving = null;
+            return true;
+        }
+        int d = 0;
+        boolean grid = gridMode(host);
+        if (k == KeyEvent.KEYCODE_DPAD_LEFT) d = -1;
+        else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) d = 1;
+        else if (grid && k == KeyEvent.KEYCODE_DPAD_UP) d = -cols(host);
+        else if (grid && k == KeyEvent.KEYCODE_DPAD_DOWN) d = cols(host);
+        if (d != 0 && down) {
+            int i = -1;
+            for (int n = 0; n < poolApps.size(); n++) if (poolApps.get(n).key.equals(moving.key)) i = n;
+            int j = Math.max(0, Math.min(poolApps.size() - 1, i + d));
+            if (i >= 0 && j != i) {
+                MainActivity.AppEntry e = poolApps.remove(i);
+                poolApps.add(j, e);
+                saveAppOrder(poolApps);
+                pendingFocusKey = e.key;
+                refreshApps();
+            }
+        }
+        return true;
+    }
+
+    /** Grid navigation inside the apps section; false = let the page handle it (leave the section). */
+    private boolean gridKey(Section s, int i, int k, boolean down) {
+        int cols = cols(host);
+        int n = s.items.size();
+        switch (k) {
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+                if (down && i % cols > 0) s.items.get(i - 1).requestFocus();
+                return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (down && i % cols < cols - 1 && i + 1 < n) s.items.get(i + 1).requestFocus();
+                return true;
+            case KeyEvent.KEYCODE_DPAD_UP:
+                if (i >= cols) {
+                    if (down) s.items.get(i - cols).requestFocus();
+                    return true;
+                }
+                return false;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                if (i + cols < n) {
+                    if (down) s.items.get(i + cols).requestFocus();
+                    return true;
+                }
+                if (i / cols < (n - 1) / cols) {   // a shorter last row below
+                    if (down) s.items.get(n - 1).requestFocus();
+                    return true;
+                }
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    private void gridFollow(Section s, int idx) {
+        int cols = cols(host);
+        int row = idx / cols;
+        int vis = Math.max(1, Math.min(rows(host), (s.items.size() + cols - 1) / cols));
+        if (row < s.gridTopRow) s.gridTopRow = row;
+        else if (row >= s.gridTopRow + vis) s.gridTopRow = row - vis + 1;
+        float cellH = iconD() + 4f + ICON_LABEL_H;
+        s.gridStack.animate().cancel();
+        s.gridStack.animate().translationY(-s.gridTopRow * dp(cellH)).setDuration(200)
+                .setInterpolator(MainActivity.EASE).start();
     }
 
     private View iconTile(Section s, View content, String label, Drawable ringDrawable) {
@@ -526,7 +867,7 @@ final class GoogleTvHome {
         circleClip(frame);
         frame.addView(content, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        item.addView(frame, new LinearLayout.LayoutParams(dp(ICON), dp(ICON)));
+        item.addView(frame, new LinearLayout.LayoutParams(dp(iconD()), dp(iconD())));
         TextView t = new TextView(host);
         Ui.textSize(t, 9.5f);
         t.setTypeface(Ui.font(host, "medium"));
@@ -541,8 +882,8 @@ final class GoogleTvHome {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(ICON_LABEL_H));
         tlp.topMargin = dp(4);
         item.addView(t, tlp);
-        item.setPivotX(dp(ICON_W) / 2f);
-        item.setPivotY(dp(ICON) / 2f);
+        item.setPivotX(dp(iconW()) / 2f);
+        item.setPivotY(dp(iconD()) / 2f);
         wireFocus(s, item, frame, ringDrawable, 1.1f, t);
         return item;
     }
@@ -559,6 +900,7 @@ final class GoogleTvHome {
         if (sq != null && !sq.isRecycled()) iv.setImageBitmap(sq);
         else if (a.icon != null) iv.setImageDrawable(a.icon);
         final View item = iconTile(secApps, iv, a.label, ring(true, 0));
+        item.setTag(a.key);
         item.setOnClickListener(v -> sh.openDockApp(v, a));
         item.setOnLongClickListener(v -> {
             sh.showOtherAppItemMenu(a, v);
@@ -572,7 +914,7 @@ final class GoogleTvHome {
         bg.setBackgroundColor(0xFF3A3D46);
         ImageView g = new ImageView(host);
         g.setScaleType(ImageView.ScaleType.CENTER);
-        g.setImageBitmap(Glyphs.get("gear", dp(30), 0xFFF4F4F6));
+        g.setImageBitmap(Glyphs.get("gear", dp(30 * scale()), 0xFFF4F4F6));
         bg.addView(g, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         final View item = iconTile(secApps, bg, I18n.resourceString(host, R.string.text_settings), ring(true, 0));
@@ -587,9 +929,10 @@ final class GoogleTvHome {
         if (!active) return;
         final List<String> ids = new ArrayList<>();
         if (HomeDashboard.isEnabled(host)) ids.addAll(HomeDashboard.getEnabledWidgetOrder(host));
-        secWidgets.box.setVisibility(ids.isEmpty() ? View.GONE : View.VISIBLE);
+        secWidgets.box.setVisibility(ids.isEmpty() || !sectionOn(host, "widgets") ? View.GONE : View.VISIBLE);
         repopulate(secWidgets, () -> {
-            for (String id : ids) addItem(secWidgets, widgetItem(id), dp(ICON_W), ICON_GAP - (ICON_W - ICON));
+            secWidgets.setItemArea(iconArea());
+            for (String id : ids) addItem(secWidgets, widgetItem(id), dp(iconW()), 4f);
         });
     }
 
@@ -601,7 +944,7 @@ final class GoogleTvHome {
         bg.setBackground(g);
         TextView emoji = new TextView(host);
         emoji.setGravity(Gravity.CENTER);
-        Ui.textSize(emoji, 26f);
+        Ui.textSize(emoji, 26f * scale());
         emoji.setText(HomeDashboard.getWidgetEmojiById(id).trim());
         bg.addView(emoji, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -614,55 +957,10 @@ final class GoogleTvHome {
         return item;
     }
 
-    /** The widget in a fixed window in the middle of the screen; Back closes it, OK opens its details. */
+    /** One press opens the widget's own window (prayer times, matches ...) straight away. */
     private void openPanel(String widgetId, View from) {
-        if (panel != null) return;
-        final View card = HomeDashboard.createWidgetCard(host, widgetId);
-        if (card == null) return;
-        panelReturn = from;
-
-        panel = new FrameLayout(host);
-        panel.setBackgroundColor(0x99000000);
-        panel.setClickable(true);
-
-        LinearLayout win = new LinearLayout(host);
-        win.setOrientation(LinearLayout.VERTICAL);
-        win.setPadding(dp(18), dp(14), dp(18), dp(18));
-        GradientDrawable wbg = new GradientDrawable();
-        wbg.setCornerRadius(dp(24));
-        wbg.setColor(0xF01B1E26);
-        wbg.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
-        win.setBackground(wbg);
-
-        TextView title = new TextView(host);
-        Ui.textSize(title, 13f);
-        title.setTypeface(Ui.font(host, "semibold"));
-        title.setTextColor(0xFFF4F4F6);
-        title.setText(HomeDashboard.getWidgetEmojiById(widgetId) + HomeDashboard.getWidgetTitleById(host, widgetId));
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tlp.bottomMargin = dp(10);
-        win.addView(title, tlp);
-
-        int cw = dp(CARD_W), ch = dp(CARD_H);
-        FrameLayout holder = new FrameLayout(host);
-        holder.setClipChildren(false);
-        card.setPivotX(0f);
-        card.setPivotY(0f);
-        card.setScaleX(PANEL_SCALE);
-        card.setScaleY(PANEL_SCALE);
-        holder.addView(card, new FrameLayout.LayoutParams(cw, ch, Gravity.TOP | Gravity.START));
-        win.addView(holder, new LinearLayout.LayoutParams(Math.round(cw * PANEL_SCALE), Math.round(ch * PANEL_SCALE)));
-
-        panel.addView(win, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        root.addView(panel, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        panel.setAlpha(0f);
-        panel.animate().alpha(1f).setDuration(160).start();
-
-        card.setFocusable(true);
-        card.post(card::requestFocus);
+        View card = HomeDashboard.createWidgetCard(host, widgetId);
+        if (card != null) card.performClick();
     }
 
     void closePanel(boolean restoreFocus) {
@@ -697,7 +995,7 @@ final class GoogleTvHome {
 
     void refreshYoutube() {
         if (!active) return;
-        if (!host.cwEnabled()) {
+        if (!host.cwEnabled() || !sectionOn(host, "video")) {
             if (secVideo.visible()) {
                 secVideo.box.setVisibility(View.GONE);
                 lastYtSig = null;
@@ -737,7 +1035,7 @@ final class GoogleTvHome {
         String app = host.appLabel(pkg);
         secVideo.title.setText((app == null || app.isEmpty() ? "YouTube" : app)
                 + "  ·  " + I18n.resourceString(host, R.string.text_continue_watching_5df929));
-        secVideo.box.setVisibility(View.VISIBLE);
+        secVideo.box.setVisibility(sectionOn(host, "video") ? View.VISIBLE : View.GONE);
         repopulate(secVideo, () -> {
             if (list.isEmpty()) {
                 addItem(secVideo, emptyVideoItem(pkg), dp(VID_W), VID_GAP);
