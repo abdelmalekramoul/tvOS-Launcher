@@ -104,6 +104,24 @@ final class SceneHome {
     private int shelfLoadGen = 0;
     final NuvioCloud nuvioCloud;
     final StremioCloud stremioCloud;
+    /** Google TV style page; null until built. Active when Scenes.isGtvLayout(host). */
+    GoogleTvHome gtv;
+
+    boolean gtvOn() {
+        return gtv != null && gtv.active;
+    }
+
+    /** Switches between the Google TV page and the original shelf, dashboard and dock. */
+    void applyGtvMode() {
+        boolean on = Scenes.isGtvLayout(host);
+        if (gtv != null) gtv.setActive(on);
+        sceneView.setGtvHeaderMode(on);
+        if (dockContainer != null) dockContainer.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (on) {
+            hideShelfImmediate();
+            hideDashboardImmediate();
+        }
+    }
 
     LinearLayout dockContainer;
     LinearLayout dockBox;
@@ -174,6 +192,8 @@ final class SceneHome {
         stremioCloud = new StremioCloud(host);
         watchPopups.add(new WatchPopup(this, nuvioCloud));
         watchPopups.add(new WatchPopup(this, stremioCloud));
+        gtv = new GoogleTvHome(host, this);
+        applyGtvMode();
     }
 
     /** The continue-watching popup for a dock tile's app, or null when it has none. */
@@ -234,6 +254,7 @@ final class SceneHome {
 
     void clearTransientMemory() {
         shelfThumbs.evictAll();
+        if (gtv != null) gtv.clearMemory();
         for (WatchPopup p : watchPopups) p.clearTransientMemory();
         if (dashboardBox != null && dashboardBox.getVisibility() != View.VISIBLE) {
             dashboardBox.removeAllViews();
@@ -663,6 +684,7 @@ final class SceneHome {
     }
 
     void syncDashboardIfFocusChanged() {
+        if (gtvOn()) return;
         if (host.menuLayer != null || pendingDockFocusSync != null) {
             return;
         }
@@ -682,6 +704,10 @@ final class SceneHome {
     }
 
     void refreshDashboard() {
+        if (gtvOn()) {
+            gtv.refreshWidgets();
+            return;
+        }
         if (!HomeDashboard.isEnabled(host)) {
             if (dashboardBox != null) dashboardBox.removeAllViews();
             dashboardCards.clear();
@@ -698,6 +724,7 @@ final class SceneHome {
     }
 
     void refreshDashboardInPlace() {
+        if (gtvOn()) return;
         if (!HomeDashboard.isEnabled(host)) {
             if (dashboardBox != null) dashboardBox.removeAllViews();
             dashboardCards.clear();
@@ -715,6 +742,7 @@ final class SceneHome {
     }
 
     void showDashboard() {
+        if (gtvOn()) return;
         if (dashboardBox == null || !HomeDashboard.isEnabled(host) || moreExpanded || moveDockIdx >= 0 || sheetLayer != null) {
             hideDashboard();
             return;
@@ -854,6 +882,10 @@ final class SceneHome {
     }
 
     void refreshKeepWatching() {
+        if (gtvOn()) {
+            gtv.refreshYoutube();
+            return;
+        }
         if (shelfRow == null) return;
         shelfHeader.setText(I18n.resourceString(host, R.string.text_continue_watching_5df929));
         if (!host.cwEnabled() || moreExpanded) {
@@ -1070,6 +1102,10 @@ final class SceneHome {
     }
 
     List<WatchCardData> loadWatchCardsForPackage(String pkg) {
+        return loadWatchCardsForPackage(pkg, MAX_SHELF_ITEMS);
+    }
+
+    List<WatchCardData> loadWatchCardsForPackage(String pkg, int max) {
         List<WatchCardData> out = new ArrayList<>();
         if (pkg == null || pkg.isEmpty()) return out;
         WatchCloud cloud = null;
@@ -1079,12 +1115,12 @@ final class SceneHome {
             try {
                 List<WatchCloud.Item> cloudItems = cloud.loadCache(cloud.profile());
                 if (cloudItems == null || cloudItems.isEmpty()) {
-                    cloudItems = cloud.continueWatching(cloud.profile(), MAX_SHELF_ITEMS);
+                    cloudItems = cloud.continueWatching(cloud.profile(), max);
                 }
                 if (cloudItems != null) {
                     String appName = host.appLabel(pkg);
                     for (WatchCloud.Item it : cloudItems) {
-                        if (out.size() >= MAX_SHELF_ITEMS) break;
+                        if (out.size() >= max) break;
                         WatchCardData c = new WatchCardData();
                         c.key = cloud.name().toLowerCase(java.util.Locale.ROOT) + ":" + it.contentId;
                         c.pkg = pkg;
@@ -1120,10 +1156,10 @@ final class SceneHome {
             } catch (Exception ignored) {
             }
         }
-        List<Suggestions.Item> cw = MediaWatchService.Store.listForPackage(host, pkg, MAX_SHELF_ITEMS);
+        List<Suggestions.Item> cw = MediaWatchService.Store.listForPackage(host, pkg, max);
         String appName = host.appLabel(pkg);
         for (Suggestions.Item it : cw) {
-            if (out.size() >= MAX_SHELF_ITEMS) break;
+            if (out.size() >= max) break;
             WatchCardData c = new WatchCardData();
             c.key = it.key;
             c.pkg = pkg;
@@ -1513,7 +1549,7 @@ final class SceneHome {
         }
     }
 
-    private void openWatchCard(WatchCardData d) {
+    void openWatchCard(WatchCardData d) {
         if (d.sourceItem != null) {
             host.openHeroItem(d.sourceItem);
             return;
@@ -1570,7 +1606,7 @@ final class SceneHome {
                             updated.add(item);
                         }
                         pkgWatchCache.put(d.pkg, updated);
-                        if (Scenes.isScenesLook(host)) {
+                        if (Scenes.isScenesLook(host) && !gtvOn()) {
                             if (activeShelfPkg == null) activeShelfPkg = d.pkg;
                             if (d.pkg.equals(activeShelfPkg)) {
                                 populateWatchRow(d.pkg, updated, anchorIdx);
@@ -2067,6 +2103,7 @@ final class SceneHome {
         }
         updateShelfAndDashboardTopMargin();
         focusedDockIdx = Math.max(0, Math.min(savedFocusIdx, Math.max(0, dockTiles.size() - 1)));
+        if (gtvOn()) gtv.refreshApps();
         dockBox.requestLayout();
         dockBox.invalidate();
         if (dockContainer != null) {
@@ -2217,7 +2254,7 @@ final class SceneHome {
         return f != null && dockTiles.contains(f);
     }
 
-    private void openDockApp(View tile, MainActivity.AppEntry a) {
+    void openDockApp(View tile, MainActivity.AppEntry a) {
         if (a.key != null && a.key.startsWith("demo_app:")) {
             for (MainActivity.AppEntry e : host.all.values()) {
                 if (a.pkg != null && a.pkg.equals(e.pkg) && e.launch != null) {
@@ -2668,7 +2705,7 @@ final class SceneHome {
         }
     }
 
-    private void showOtherAppItemMenu(MainActivity.AppEntry a, View anchor) {
+    void showOtherAppItemMenu(MainActivity.AppEntry a, View anchor) {
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
         labels.add(I18n.resourceString(host, R.string.text_open_4f0000));
@@ -3065,6 +3102,10 @@ final class SceneHome {
     }
 
     void focusDockPreserveState(int idx) {
+        if (gtvOn()) {
+            if (!gtv.hasFocusInside()) gtv.focusRemembered();
+            return;
+        }
         if (dockTiles.isEmpty()) return;
         int clamped = Math.max(0, Math.min(idx, dockTiles.size() - 1));
         focusedDockIdx = clamped;
@@ -3076,6 +3117,10 @@ final class SceneHome {
     }
 
     void focusDock(int idx) {
+        if (gtvOn()) {
+            gtv.focusRemembered();
+            return;
+        }
         if (dockTiles.isEmpty()) return;
         int clamped = Math.max(0, Math.min(idx, dockTiles.size() - 1));
         focusedDockIdx = clamped;
@@ -3791,6 +3836,18 @@ final class SceneHome {
         }
 
         View f = host.getCurrentFocus();
+
+        if (gtvOn()) {
+            boolean topBar = f != null && (f == whoBar || f == weatherBtn || f == searchBtn || f == moonBtn);
+            if (topBar) {
+                if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (down) gtv.focusRemembered();
+                    return true;
+                }
+            } else if (gtv.dispatchKey(ev)) {
+                return true;
+            }
+        }
 
         if (k == KeyEvent.KEYCODE_MENU && !down) {
             int dIdx = dockTiles.indexOf(f);

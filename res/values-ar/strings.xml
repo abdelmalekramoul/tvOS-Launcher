@@ -1783,4 +1783,9 @@
     <string name="setup_profile_pin_title" formatted="false">"قفل الملف الشخصي برمز PIN"</string>
     <string name="setup_profile_pin_set" formatted="false">"تم تعيين رمز من 4 أرقام · اضغط للتغيير أو الإزالة"</string>
     <string name="setup_profile_pin_optional" formatted="false">"اختياري · حماية التبديل بين الملفات الشخصية برمز PIN"</string>
+    <string name="gtv_layout_title">تخطيط Google TV</string>
+    <string name="gtv_layout_sub">بطاقات يوتيوب والتطبيقات والويدجتس في صفوف تقفز بين الأقسام مثل Google TV</string>
+    <string name="gtv_section_apps">تطبيقاتك</string>
+    <string name="gtv_section_widgets">الويدجتس</string>
+    <string name="gtv_no_continue_watching">لا يوجد ما تتابعه بعد. اضغط OK لفتح يوتيوب.</string>
 </resources>

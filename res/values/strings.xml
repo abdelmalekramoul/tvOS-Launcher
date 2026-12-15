@@ -1789,4 +1789,9 @@
     <string name="setup_profile_pin_title" formatted="false">"Profile PIN Lock"</string>
     <string name="setup_profile_pin_set" formatted="false">"4-digit PIN set · Tap to change or remove"</string>
     <string name="setup_profile_pin_optional" formatted="false">"Optional · Protect profile switching with a PIN"</string>
+    <string name="gtv_layout_title">Google TV layout</string>
+    <string name="gtv_layout_sub">YouTube cards, apps and widgets in rows that jump, like Google TV</string>
+    <string name="gtv_section_apps">Your apps</string>
+    <string name="gtv_section_widgets">Widgets</string>
+    <string name="gtv_no_continue_watching">Nothing to continue yet. Press OK to open YouTube.</string>
 </resources>

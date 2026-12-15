@@ -1680,6 +1680,15 @@ public final class HomeDashboard {
         return row;
     }
 
+    /** A widget card on its own (Google TV layout opens it in a floating window). */
+    public static View createWidgetCard(MainActivity host, String id) {
+        return createWidgetCardById(host, id, new NavBridge() {
+            @Override public void onFocusUp() { }
+            @Override public void onFocusDown() { }
+            @Override public void onOpenWeather() { host.showWeather(); }
+        });
+    }
+
     private static View createWidgetCardById(MainActivity host, String id, NavBridge nav) {
         View card = null;
         if (WIDGET_BIBLE.equals(id)) card = BibleVerseWidget.createBibleWidgetCard(host);
