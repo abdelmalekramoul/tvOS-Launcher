@@ -168,18 +168,28 @@ public final class AppUpdater {
                 conn.setRequestProperty("User-Agent", "tvOS-Launcher-Updater");
 
                 int code = conn.getResponseCode();
+                JSONObject json;
                 if (code != 200) {
-                    throw new Exception("HTTP " + code);
-                }
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader br = new BufferedReader(
-                        new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = br.readLine()) != null) {
-                        sb.append(line).append('\n');
+                    // API rate limit / blocked (HTTP 403): use the public releases feed instead.
+                    List<String> fl = new ArrayList<>(), fu = new ArrayList<>(), fv = new ArrayList<>();
+                    listFromFeed("", fl, fu, fv);
+                    if (fv.isEmpty()) throw new Exception("HTTP " + code);
+                    json = new JSONObject();
+                    json.put("tag_name", "v" + fv.get(0));
+                    JSONArray fa = new JSONArray();
+                    fa.put(new JSONObject().put("name", "tvos-home.apk").put("browser_download_url", fu.get(0)));
+                    json.put("assets", fa);
+                } else {
+                    StringBuilder sb = new StringBuilder();
+                    try (BufferedReader br = new BufferedReader(
+                            new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            sb.append(line).append('\n');
+                        }
                     }
+                    json = new JSONObject(sb.toString());
                 }
-                JSONObject json = new JSONObject(sb.toString());
                 String tag = json.optString("tag_name", "").trim();
                 if (tag.isEmpty()) {
                     tag = json.optString("name", "").trim();
