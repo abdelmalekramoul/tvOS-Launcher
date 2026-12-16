@@ -66,5 +66,6 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: tvOS Launcher v${{ steps.version.outputs.name }}
           files: build/tvos-home.apk
+          body: "Branch: ${{ github.ref_name }}"
           generate_release_notes: true
           fail_on_unmatched_files: true

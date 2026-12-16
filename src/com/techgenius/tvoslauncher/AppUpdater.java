@@ -1,5 +1,7 @@
 package com.techgenius.tvoslauncher;
 
+import java.util.ArrayList;
+import java.util.List;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.PendingIntent;
@@ -31,14 +33,14 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Checks GitHub Releases (https://api.github.com/repos/techgenius1/tvOS-Launcher/releases/latest)
+ * Checks GitHub Releases (https://api.github.com/repos/abdelmalekramoul/tvOS-Launcher/releases/latest)
  * and downloads/installs the latest APK either automatically or manually from Settings -> Updates.
  */
 public final class AppUpdater {
     public static final String GITHUB_API_LATEST =
-            "https://api.github.com/repos/techgenius1/tvOS-Launcher/releases/latest";
+            "https://api.github.com/repos/abdelmalekramoul/tvOS-Launcher/releases/latest";
     public static final String GITHUB_FALLBACK_APK =
-            "https://github.com/techgenius1/tvOS-Launcher/releases/latest/download/tvos-home.apk";
+            "https://github.com/abdelmalekramoul/tvOS-Launcher/releases/latest/download/tvos-home.apk";
 
     private static final String PREF_NAME = "updates";
     private static final String KEY_AUTO_UPDATE = "auto_update";
@@ -221,6 +223,101 @@ public final class AppUpdater {
                 if (conn != null) conn.disconnect();
             }
         }, "github-update-check").start();
+    }
+
+    private static final String REPO_API = "https://api.github.com/repos/abdelmalekramoul/tvOS-Launcher";
+
+    private static String httpGet(String u) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(u).openConnection();
+        try {
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(15000);
+            conn.setRequestProperty("Accept", "application/vnd.github+json");
+            conn.setRequestProperty("User-Agent", "tvOS-Launcher-Updater");
+            if (conn.getResponseCode() != 200) throw new Exception("HTTP " + conn.getResponseCode());
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line).append('\n');
+            }
+            return sb.toString();
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    /**
+     * Lists every release of the repository (they are built from different branches), so the user
+     * can pick the exact version to install, including older ones or builds from other branches.
+     */
+    public static void showVersionPicker(final Activity activity, final Runnable onUiRefresh) {
+        if (activity == null || activity.isFinishing()) return;
+        final android.widget.Toast loading = android.widget.Toast.makeText(activity,
+                I18n.resourceString(activity, R.string.ver_loading), android.widget.Toast.LENGTH_SHORT);
+        loading.show();
+        new Thread(() -> {
+            try {
+                JSONArray rel = new JSONArray(httpGet(REPO_API + "/releases?per_page=50"));
+                java.util.Map<String, String> headBranch = new java.util.HashMap<>();
+                try {
+                    JSONArray br = new JSONArray(httpGet(REPO_API + "/branches?per_page=100"));
+                    for (int i = 0; i < br.length(); i++) {
+                        JSONObject b = br.getJSONObject(i);
+                        headBranch.put(b.getJSONObject("commit").optString("sha"), b.optString("name"));
+                    }
+                } catch (Throwable ignored) {
+                }
+                final List<String> labels = new ArrayList<>();
+                final List<String> urls = new ArrayList<>();
+                final List<String> vers = new ArrayList<>();
+                final String cur = cleanVersion(getCurrentVersion(activity));
+                java.util.regex.Pattern bp = java.util.regex.Pattern.compile("(?m)^Branch: (\\S+)");
+                for (int i = 0; i < rel.length(); i++) {
+                    JSONObject r = rel.getJSONObject(i);
+                    String apk = "";
+                    JSONArray as = r.optJSONArray("assets");
+                    for (int k = 0; as != null && k < as.length(); k++) {
+                        JSONObject a = as.getJSONObject(k);
+                        if (a.optString("name").toLowerCase().endsWith(".apk")) {
+                            apk = a.optString("browser_download_url");
+                            break;
+                        }
+                    }
+                    if (apk.isEmpty()) continue;
+                    String tag = r.optString("tag_name");
+                    String branch = "";
+                    java.util.regex.Matcher m = bp.matcher(r.optString("body", ""));
+                    if (m.find()) branch = m.group(1);
+                    if (branch.isEmpty()) {
+                        String tc = r.optString("target_commitish");
+                        branch = headBranch.containsKey(tc) ? headBranch.get(tc) : (tc.length() > 12 ? "" : tc);
+                    }
+                    String v = cleanVersion(tag);
+                    String label = tag + (v.equals(cur) ? "  \u2713" : "") + (branch.isEmpty() ? "" : "   [" + branch + "]");
+                    labels.add(label);
+                    urls.add(apk);
+                    vers.add(v);
+                }
+                MAIN.post(() -> {
+                    if (activity.isFinishing()) return;
+                    if (labels.isEmpty()) {
+                        android.widget.Toast.makeText(activity, I18n.resourceString(activity, R.string.ver_none),
+                                android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    new android.app.AlertDialog.Builder(activity)
+                            .setTitle(I18n.resourceString(activity, R.string.ver_pick_title))
+                            .setItems(labels.toArray(new String[0]), (dlg, which) ->
+                                    downloadAndInstall(activity, urls.get(which), vers.get(which), false, onUiRefresh))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show();
+                });
+            } catch (Throwable t) {
+                final String msg = t.getMessage() == null ? "Network error" : t.getMessage();
+                MAIN.post(() -> android.widget.Toast.makeText(activity, msg, android.widget.Toast.LENGTH_LONG).show());
+            }
+        }, "github-version-list").start();
     }
 
     public static File getUpdatesFolder(Context c) {

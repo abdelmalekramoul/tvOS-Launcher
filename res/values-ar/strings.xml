@@ -1809,4 +1809,8 @@
     <string name="gtv_widget_added">تمت إضافة الويدجت</string>
     <string name="gtv_widget_failed">تعذّرت إضافة الويدجت على هذا الجهاز</string>
     <string name="gtv_remove_widget">إزالة الويدجت</string>
+    <string name="ver_pick_title">اختر الإصدار للتثبيت</string>
+    <string name="ver_all_branches">كل الإصدارات والفروع</string>
+    <string name="ver_loading">جارٍ تحميل الإصدارات من GitHub…</string>
+    <string name="ver_none">لا توجد إصدارات</string>
 </resources>

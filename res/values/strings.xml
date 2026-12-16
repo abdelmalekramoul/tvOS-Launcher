@@ -1815,4 +1815,8 @@
     <string name="gtv_widget_added">Widget added</string>
     <string name="gtv_widget_failed">This device could not add the widget</string>
     <string name="gtv_remove_widget">Remove widget</string>
+    <string name="ver_pick_title">Choose version to install</string>
+    <string name="ver_all_branches">All releases and branches</string>
+    <string name="ver_loading">Loading versions from GitHub…</string>
+    <string name="ver_none">No releases found</string>
 </resources>

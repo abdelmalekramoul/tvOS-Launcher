@@ -2117,6 +2117,9 @@ public class SettingsActivity extends Activity {
         row(I18n.resourceString(SettingsActivity.this, R.string.text_check_for_updates),
                 () -> I18n.resourceString(SettingsActivity.this, R.string.text_check_now),
                 () -> AppUpdater.manualCheckAndPrompt(this, this::refreshAll));
+        row(I18n.resourceString(SettingsActivity.this, R.string.ver_pick_title),
+                () -> I18n.resourceString(SettingsActivity.this, R.string.ver_all_branches),
+                () -> AppUpdater.showVersionPicker(this, this::refreshAll));
 
         section(I18n.resourceString(SettingsActivity.this, R.string.text_version_info));
         infoRow(I18n.resourceString(SettingsActivity.this, R.string.text_current_version), "v" + AppUpdater.getCurrentVersion(this), null);
