@@ -258,6 +258,81 @@ public final class AppUpdater {
         loading.show();
         new Thread(() -> {
             try {
+                final List<String> labels = new ArrayList<>();
+                final List<String> urls = new ArrayList<>();
+                final List<String> vers = new ArrayList<>();
+                final String cur = cleanVersion(getCurrentVersion(activity));
+                try {
+                    listFromApi(activity, cur, labels, urls, vers);
+                } catch (Throwable apiFail) {
+                    // GitHub's API is rate limited per IP (HTTP 403 is common on shared TV networks);
+                    // the public releases feed is not.
+                    labels.clear(); urls.clear(); vers.clear();
+                    listFromFeed(cur, labels, urls, vers);
+                }
+                MAIN.post(() -> {
+                    if (activity.isFinishing()) return;
+                    if (labels.isEmpty()) {
+                        android.widget.Toast.makeText(activity, I18n.resourceString(activity, R.string.ver_none),
+                                android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    new android.app.AlertDialog.Builder(activity)
+                            .setTitle(I18n.resourceString(activity, R.string.ver_pick_title))
+                            .setItems(labels.toArray(new String[0]), (dlg, which) ->
+                                    downloadAndInstall(activity, urls.get(which), vers.get(which), false, onUiRefresh))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show();
+                });
+            } catch (Throwable t) {
+                final String msg = t.getMessage() == null ? "Network error" : t.getMessage();
+                MAIN.post(() -> android.widget.Toast.makeText(activity, msg, android.widget.Toast.LENGTH_LONG).show());
+            }
+        }, "github-version-list").start();
+    }
+
+    private static void listFromFeed(String cur, List<String> labels, List<String> urls, List<String> vers) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(
+                "https://github.com/abdelmalekramoul/tvOS-Launcher/releases.atom").openConnection();
+        String xml;
+        try {
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(15000);
+            conn.setRequestProperty("User-Agent", "tvOS-Launcher-Updater");
+            if (conn.getResponseCode() != 200) throw new Exception("HTTP " + conn.getResponseCode());
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(
+                    new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line).append('\n');
+            }
+            xml = sb.toString();
+        } finally {
+            conn.disconnect();
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?s)<entry>.*?</entry>").matcher(xml);
+        java.util.regex.Pattern tagP = java.util.regex.Pattern.compile("/releases/tag/([^\"]+)\"");
+        java.util.regex.Pattern brP = java.util.regex.Pattern.compile("Branch:\\s*([^\\s<&]+)");
+        while (m.find()) {
+            String e = m.group();
+            java.util.regex.Matcher t = tagP.matcher(e);
+            if (!t.find()) continue;
+            String tag = java.net.URLDecoder.decode(t.group(1), "UTF-8");
+            String branch = "";
+            java.util.regex.Matcher b = brP.matcher(e);
+            if (b.find()) branch = b.group(1);
+            String v = cleanVersion(tag);
+            labels.add(tag + (v.equals(cur) ? "  \u2713" : "") + (branch.isEmpty() ? "" : "   [" + branch + "]"));
+            urls.add("https://github.com/abdelmalekramoul/tvOS-Launcher/releases/download/" + tag + "/tvos-home.apk");
+            vers.add(v);
+        }
+    }
+
+    private static void listFromApi(Activity activity, String cur, List<String> labels,
+                                    List<String> urls, List<String> vers) throws Exception {
+        {
+            {
                 JSONArray rel = new JSONArray(httpGet(REPO_API + "/releases?per_page=50"));
                 java.util.Map<String, String> headBranch = new java.util.HashMap<>();
                 try {
@@ -268,10 +343,6 @@ public final class AppUpdater {
                     }
                 } catch (Throwable ignored) {
                 }
-                final List<String> labels = new ArrayList<>();
-                final List<String> urls = new ArrayList<>();
-                final List<String> vers = new ArrayList<>();
-                final String cur = cleanVersion(getCurrentVersion(activity));
                 java.util.regex.Pattern bp = java.util.regex.Pattern.compile("(?m)^Branch: (\\S+)");
                 for (int i = 0; i < rel.length(); i++) {
                     JSONObject r = rel.getJSONObject(i);
@@ -299,25 +370,8 @@ public final class AppUpdater {
                     urls.add(apk);
                     vers.add(v);
                 }
-                MAIN.post(() -> {
-                    if (activity.isFinishing()) return;
-                    if (labels.isEmpty()) {
-                        android.widget.Toast.makeText(activity, I18n.resourceString(activity, R.string.ver_none),
-                                android.widget.Toast.LENGTH_LONG).show();
-                        return;
-                    }
-                    new android.app.AlertDialog.Builder(activity)
-                            .setTitle(I18n.resourceString(activity, R.string.ver_pick_title))
-                            .setItems(labels.toArray(new String[0]), (dlg, which) ->
-                                    downloadAndInstall(activity, urls.get(which), vers.get(which), false, onUiRefresh))
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show();
-                });
-            } catch (Throwable t) {
-                final String msg = t.getMessage() == null ? "Network error" : t.getMessage();
-                MAIN.post(() -> android.widget.Toast.makeText(activity, msg, android.widget.Toast.LENGTH_LONG).show());
             }
-        }, "github-version-list").start();
+        }
     }
 
     public static File getUpdatesFolder(Context c) {
