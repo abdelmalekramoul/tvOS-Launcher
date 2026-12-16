@@ -33,7 +33,7 @@ jobs:
         run: |
           NAME="${GITHUB_REF_NAME#v}"
           if ! echo "$NAME" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            NAME="2.7.0"
+            NAME="2.9.0"
           fi
           CODE=$(echo "$NAME" | awk -F. '{printf "%d%02d%02d", $1, $2, $3}')
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
