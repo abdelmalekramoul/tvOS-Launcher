@@ -40,6 +40,7 @@ public final class Scenes {
 
     public static final String LOOK_SCENES = "scenes";
     public static final String LOOK_CLASSIC = "classic";
+    public static final String LOOK_GOOGLETV = "google_tv";
     public static final String CUSTOM_ID = "custom";
     public static final int MAX_CUSTOM_SCENES = 5;
     public static final String[] CUSTOM_IDS = {"custom", "custom_2", "custom_3", "custom_4", "custom_5"};
@@ -360,8 +361,19 @@ public final class Scenes {
         return LOOK_SCENES.equals(getLook(c));
     }
 
+    public static boolean isClassicLook(Context c) {
+        return LOOK_CLASSIC.equals(getLook(c));
+    }
+
+    public static boolean isGoogleTvLook(Context c) {
+        return LOOK_GOOGLETV.equals(getLook(c));
+    }
+
     public static void setLook(Context c, String look) {
-        prefs(c).edit().putString("look_mode", LOOK_CLASSIC.equals(look) ? LOOK_CLASSIC : LOOK_SCENES).apply();
+        String next = LOOK_SCENES;
+        if (LOOK_CLASSIC.equals(look)) next = LOOK_CLASSIC;
+        else if (LOOK_GOOGLETV.equals(look)) next = LOOK_GOOGLETV;
+        prefs(c).edit().putString("look_mode", next).apply();
     }
 
     public static int getDockScalePercent(Context c) {

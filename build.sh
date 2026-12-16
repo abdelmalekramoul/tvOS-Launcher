@@ -12,6 +12,11 @@ if [ -n "${JAVA_HOME:-}" ]; then export JAVA_HOME; export PATH="$JAVA_HOME/bin:$
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 [ -d "$SDK" ] || SDK="$HOME/Android/Sdk"  # Linux default
 BT="$SDK/build-tools/34.0.0"
+# Prefer the newest stable build-tools: 34.0.0's d8 can crash on class files produced by newer JDKs.
+if [ -d "$SDK/build-tools" ]; then
+    NEWEST_BT="$(ls -1 "$SDK/build-tools" | grep -E '^[0-9]+(\.[0-9]+)+$' | sort -V | tail -n 1)"
+    [ -n "$NEWEST_BT" ] && BT="$SDK/build-tools/$NEWEST_BT"
+fi
 JAR="$SDK/platforms/android-34/android.jar"
 for f in "$BT/aapt2" "$BT/d8" "$JAR"; do
     [ -e "$f" ] || { echo "Missing $f — install build-tools 34.0.0 and platform android-34 (sdkmanager), or set ANDROID_HOME." >&2; exit 1; }

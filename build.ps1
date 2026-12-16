@@ -22,7 +22,16 @@ if ($env:JAVA_HOME) {
 }
 
 $SDK = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } elseif ($env:ANDROID_SDK_ROOT) { $env:ANDROID_SDK_ROOT } else { "$env:LOCALAPPDATA\Android\Sdk" }
+# Newest installed build-tools (34.0.0's d8 crashes on class files produced by newer JDKs).
 $BT = "$SDK\build-tools\34.0.0"
+$btRoot = "$SDK\build-tools"
+if (Test-Path $btRoot) {
+    $newest = Get-ChildItem $btRoot -Directory |
+        Where-Object { $_.Name -match '^\d+(\.\d+)+$' -and (Test-Path "$($_.FullName)\d8.bat") } |
+        Sort-Object { [version]($_.Name -replace '-.*$', '') } -Descending |
+        Select-Object -First 1
+    if ($newest) { $BT = $newest.FullName }
+}
 $JAR = "$SDK\platforms\android-34\android.jar"
 
 if (Test-Path "build") { Get-ChildItem -Path "build" | Remove-Item -Recurse -Force }
@@ -31,9 +40,12 @@ New-Item -ItemType Directory -Force -Path "build\gen", "build\classes", "build\d
 & "$BT\aapt2.exe" compile --dir res -o build\res.zip
 if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed" }
 
+$VERSION_CODE = if ($env:VERSION_CODE) { $env:VERSION_CODE } else { "19" }
+$VERSION_NAME = if ($env:VERSION_NAME) { $env:VERSION_NAME } else { "2.5.0" }
+
 & "$BT\aapt2.exe" link -o build\linked.apk -I "$JAR" --manifest AndroidManifest.xml `
     --java build\gen --min-sdk-version 23 --target-sdk-version 34 `
-    --version-code 19 --version-name "2.5.0" build\res.zip
+    --version-code $VERSION_CODE --version-name "$VERSION_NAME" build\res.zip
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed" }
 
 # Preserve dynamic getIdentifier() drawable names (provider_*) while collapsing long string key names
@@ -88,14 +100,23 @@ try {
 & "$BT\zipalign.exe" -f 4 build\unsigned.apk build\aligned.apk
 if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }
 
-$KS = "debug.keystore"
-if (-not (Test-Path $KS)) {
-    & keytool -genkeypair -keystore $KS -storepass android -keypass android -alias debug `
-        -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=tvOS Launcher debug" | Out-Null
-}
+if ($env:RELEASE_KEYSTORE) {
+    if (-not $env:RELEASE_KEYSTORE_PASS) { throw "Set RELEASE_KEYSTORE_PASS for $env:RELEASE_KEYSTORE" }
+    $alias = if ($env:RELEASE_KEY_ALIAS) { $env:RELEASE_KEY_ALIAS } else { "tvos-release" }
+    & "$BT\apksigner.bat" sign --ks $env:RELEASE_KEYSTORE --ks-pass "env:RELEASE_KEYSTORE_PASS" `
+        --ks-key-alias $alias --out build\tvos-home.apk build\aligned.apk
+    if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
+    Write-Host "Signed with the release key"
+} else {
+    $KS = "debug.keystore"
+    if (-not (Test-Path $KS)) {
+        & keytool -genkeypair -keystore $KS -storepass android -keypass android -alias debug `
+            -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=tvOS Launcher debug" | Out-Null
+    }
 
-& "$BT\apksigner.bat" sign --ks $KS --ks-pass pass:android --key-pass pass:android `
-    --out build\tvos-home.apk build\aligned.apk
-if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
+    & "$BT\apksigner.bat" sign --ks $KS --ks-pass pass:android --key-pass pass:android `
+        --out build\tvos-home.apk build\aligned.apk
+    if ($LASTEXITCODE -ne 0) { throw "apksigner failed" }
+}
 
 Write-Host "Built build\tvos-home.apk"

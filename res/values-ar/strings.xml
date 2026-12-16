@@ -1783,4 +1783,32 @@
     <string name="setup_profile_pin_title" formatted="false">"قفل الملف الشخصي برمز PIN"</string>
     <string name="setup_profile_pin_set" formatted="false">"تم تعيين رمز من 4 أرقام · اضغط للتغيير أو الإزالة"</string>
     <string name="setup_profile_pin_optional" formatted="false">"اختياري · حماية التبديل بين الملفات الشخصية برمز PIN"</string>
+    <string name="gtv_mode_title" formatted="false">"Google TV"</string>
+    <string name="gtv_mode_subtitle" formatted="false">"شريط علوي، قسم واحد في كل مرة، وصفوف يوتيوب التلفزيونية كما ينشرها"</string>
+    <string name="gtv_background_section" formatted="false">"خلفية GOOGLE TV"</string>
+    <string name="gtv_background" formatted="false">"الخلفية"</string>
+    <string name="gtv_background_custom" formatted="false">"صورة مخصصة"</string>
+    <string name="gtv_background_custom_section" formatted="false">"مخصص"</string>
+    <string name="gtv_background_pick_image" formatted="false">"اختر صورة"</string>
+    <string name="gtv_background_pick_image_hint" formatted="false">"تُحفظ داخل التطبيق لوضع Google TV فقط"</string>
+    <string name="gtv_background_photos" formatted="false">"الصور"</string>
+    <string name="gtv_layout_section" formatted="false">"تخطيط GOOGLE TV"</string>
+    <string name="gtv_section_order" formatted="false">"ترتيب الأقسام"</string>
+    <string name="gtv_section_order_hint" formatted="false">"اضغط على قسم لتنزيله في القائمة"</string>
+    <string name="gtv_order_default" formatted="false">"الترتيب الافتراضي"</string>
+    <string name="gtv_topbar_weather_shortcut" formatted="false">"زر الطقس في الشريط العلوي"</string>
+    <string name="gtv_topbar_search_shortcut" formatted="false">"زر البحث في الشريط العلوي"</string>
+    <string name="gtv_section_continue_watching" formatted="false">"متابعة المشاهدة"</string>
+    <string name="gtv_section_apps" formatted="false">"التطبيقات"</string>
+    <string name="gtv_section_widgets" formatted="false">"الأدوات"</string>
+    <string name="gtv_section_buttons" formatted="false">"الاختصارات"</string>
+    <string name="gtv_section_youtube" formatted="false">"يوتيوب"</string>
+    <string name="gtv_empty_continue" formatted="false">"شغّل شيئًا على يوتيوب وسيظهر هنا"</string>
+    <string name="gtv_no_apps" formatted="false">"لا توجد تطبيقات بعد"</string>
+    <string name="gtv_no_widgets" formatted="false">"لا توجد أدوات مفعّلة"</string>
+    <string name="gtv_button_control_panel" formatted="false">"لوحة التحكم"</string>
+    <string name="gtv_button_search" formatted="false">"بحث"</string>
+    <string name="gtv_button_inputs" formatted="false">"المدخلات"</string>
+    <string name="gtv_button_all_apps" formatted="false">"كل التطبيقات"</string>
+    <string name="gtv_button_profiles" formatted="false">"الملفات الشخصية"</string>
 </resources>

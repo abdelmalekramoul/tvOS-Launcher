@@ -1280,6 +1280,16 @@ public class MediaWatchService extends NotificationListenerService {
                 Map<Long, String> channelNames,
                 Map<Long, String> channelLinks,
                 Map<Long, Boolean> channelPriority) {
+            collectChannelRow(chCur, channelIds, channelNames, channelLinks, channelPriority, null);
+        }
+
+        private static void collectChannelRow(
+                android.database.Cursor chCur,
+                List<Long> channelIds,
+                Map<Long, String> channelNames,
+                Map<Long, String> channelLinks,
+                Map<Long, Boolean> channelPriority,
+                Map<Long, Integer> displayNumbers) {
             long cid = colLong(chCur, "_id", -1L);
             if (cid < 0) return;
             String dName = colStr(chCur, "display_name");
@@ -1288,6 +1298,9 @@ public class MediaWatchService extends NotificationListenerService {
             channelNames.put(cid, dName);
             channelLinks.put(cid, cLink);
             channelPriority.put(cid, isPriorityChannelName(dName));
+            if (displayNumbers != null) {
+                displayNumbers.put(cid, (int) colLong(chCur, "display_number", Integer.MAX_VALUE));
+            }
         }
 
         private static int collectPreviewProgramRows(
@@ -1516,6 +1529,283 @@ public class MediaWatchService extends NotificationListenerService {
                 out.add(toSuggestionItem(r));
             }
             return out;
+        }
+
+        // ------------------------------------------------------------------
+        // Google TV launcher mode: rows exactly as the app publishes them.
+        // The order of channels and of the programs inside each channel is
+        // preserved; nothing is filtered, re-ranked or de-duplicated by title.
+        // ------------------------------------------------------------------
+
+        static final class ProviderRow {
+            String channelId = "";
+            String title = "";
+            String link = "";
+            final List<Suggestions.Item> items = new ArrayList<>();
+        }
+
+        /** Best installed YouTube (or SmartTube-style) package, or "" when there is none. */
+        static String resolveYouTubePackage(Context c) {
+            if (c == null) return "";
+            String preferred = "com.google.android.youtube.tv";
+            if (Suggestions.installed(c, preferred)) return preferred;
+            try {
+                android.content.Intent leanback = new android.content.Intent(android.content.Intent.ACTION_MAIN)
+                        .addCategory(android.content.Intent.CATEGORY_LEANBACK_LAUNCHER);
+                java.util.List<android.content.pm.ResolveInfo> ris =
+                        c.getPackageManager().queryIntentActivities(leanback, 0);
+                if (ris != null) {
+                    for (android.content.pm.ResolveInfo ri : ris) {
+                        String p = ri.activityInfo != null ? ri.activityInfo.packageName : "";
+                        if (!p.isEmpty() && isYouTubePkg(p)) return p;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            try {
+                java.util.List<android.content.pm.ApplicationInfo> apps = c.getPackageManager()
+                        .getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA);
+                if (apps != null) {
+                    for (android.content.pm.ApplicationInfo ai : apps) {
+                        if (ai != null && isYouTubePkg(ai.packageName)) return ai.packageName;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            // Last resort: a TvProvider channel published by a YouTube package.
+            android.database.Cursor chCur = null;
+            try {
+                chCur = c.getContentResolver().query(
+                        android.net.Uri.parse("content://android.media.tv/channel"), null, null, null, null);
+                if (chCur != null) {
+                    while (chCur.moveToNext()) {
+                        String rowPkg = colStr(chCur, "package_name");
+                        if (!rowPkg.isEmpty() && isYouTubePkg(rowPkg)) return rowPkg;
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (chCur != null) {
+                    try { chCur.close(); } catch (Throwable ignored) { }
+                }
+            }
+            return "";
+        }
+
+        /**
+         * Reads the Android TV {@code channel} / {@code preview_program} rows for {@code pkg} and
+         * returns them in the exact order the publishing app uses, without any local filtering.
+         * A channel with no programs is skipped; when the app publishes nothing the list is empty.
+         */
+        static List<ProviderRow> listProviderRows(Context c, String pkg, int maxRows, int maxPerRow) {
+            List<ProviderRow> out = new ArrayList<>();
+            if (c == null || pkg == null || pkg.isEmpty() || maxRows <= 0) return out;
+            if (maxPerRow <= 0) maxPerRow = 30;
+
+            List<Long> order = new ArrayList<>();
+            Map<Long, String> names = new HashMap<>();
+            Map<Long, String> links = new HashMap<>();
+            Map<Long, Boolean> priority = new HashMap<>();
+            Map<Long, Integer> displayNumbers = new HashMap<>();
+
+            // 1. Channels, unfiltered first (READ_TV_LISTINGS), then ?package= fallback.
+            android.database.Cursor chAll = null;
+            try {
+                chAll = c.getContentResolver().query(
+                        android.net.Uri.parse("content://android.media.tv/channel"), null, null, null, null);
+                if (chAll != null) {
+                    while (chAll.moveToNext()) {
+                        String rowPkg = colStr(chAll, "package_name");
+                        if (!matchesPackage(pkg, rowPkg)) continue;
+                        collectChannelRow(chAll, order, names, links, priority, displayNumbers);
+                    }
+                }
+            } catch (Throwable t) {
+                android.util.Log.w("tvOSLauncher", "gtv channel query failed for " + pkg + ": " + t);
+            } finally {
+                if (chAll != null) {
+                    try { chAll.close(); } catch (Throwable ignored) { }
+                }
+            }
+            if (order.isEmpty()) {
+                for (String queryPkg : packageCandidates(pkg)) {
+                    android.database.Cursor chCur = null;
+                    try {
+                        android.net.Uri chUri = android.net.Uri.parse("content://android.media.tv/channel")
+                                .buildUpon().appendQueryParameter("package", queryPkg).build();
+                        chCur = c.getContentResolver().query(chUri, null, null, null, null);
+                        if (chCur != null) {
+                            while (chCur.moveToNext()) {
+                                collectChannelRow(chCur, order, names, links, priority, displayNumbers);
+                            }
+                        }
+                    } catch (Throwable t) {
+                        android.util.Log.w("tvOSLauncher", "gtv channel?package failed for " + queryPkg + ": " + t);
+                    } finally {
+                        if (chCur != null) {
+                            try { chCur.close(); } catch (Throwable ignored) { }
+                        }
+                    }
+                }
+            }
+            if (order.isEmpty()) return out;
+
+            // Google TV draws rows in the publisher's display_number order.
+            try {
+                java.util.Collections.sort(order, (a, b) -> {
+                    Integer da = displayNumbers.get(a);
+                    Integer db = displayNumbers.get(b);
+                    int va = da != null ? da : Integer.MAX_VALUE;
+                    int vb = db != null ? db : Integer.MAX_VALUE;
+                    return Integer.compare(va, vb);
+                });
+            } catch (Throwable ignored) {
+            }
+
+            // 2. Programs per channel, in cursor order, de-duplicating only repeated program ids.
+            java.util.Set<Long> seenProgramIds = new java.util.HashSet<>();
+            for (Long cidObj : order) {
+                if (out.size() >= maxRows) break;
+                long cid = cidObj != null ? cidObj : -1L;
+                String chName = names.get(cid);
+                if (chName == null) chName = "";
+                String chLink = links.get(cid);
+                if (chLink == null) chLink = "";
+                ProviderRow row = new ProviderRow();
+                row.channelId = String.valueOf(cid);
+                row.title = chName;
+                row.link = chLink;
+                android.database.Cursor ppCur = null;
+                try {
+                    android.net.Uri ppUri = android.net.Uri.parse("content://android.media.tv/preview_program")
+                            .buildUpon().appendQueryParameter("channel", String.valueOf(cid)).build();
+                    ppCur = c.getContentResolver().query(ppUri, null, null, null, null);
+                    if (ppCur != null) {
+                        while (ppCur.moveToNext() && row.items.size() < maxPerRow) {
+                            long id = colLong(ppCur, "_id", -1L);
+                            if (id >= 0 && !seenProgramIds.add(id)) continue;
+                            Suggestions.Item it = parseProviderItem(ppCur, pkg, chName, chLink, id);
+                            if (it != null) row.items.add(it);
+                        }
+                    }
+                } catch (Throwable t) {
+                    android.util.Log.w("tvOSLauncher", "gtv preview_program?channel failed cid=" + cid + ": " + t);
+                } finally {
+                    if (ppCur != null) {
+                        try { ppCur.close(); } catch (Throwable ignored) { }
+                    }
+                }
+                if (!row.items.isEmpty()) out.add(row);
+            }
+            if (!out.isEmpty()) return out;
+
+            // 3. Fallback: whole preview_program table grouped by channel, first-seen order.
+            Map<Long, ProviderRow> byChannel = new java.util.LinkedHashMap<>();
+            android.database.Cursor ppAll = null;
+            try {
+                ppAll = c.getContentResolver().query(
+                        android.net.Uri.parse("content://android.media.tv/preview_program"), null, null, null, null);
+                if (ppAll != null) {
+                    while (ppAll.moveToNext() && out.size() < maxRows) {
+                        long cid = colLong(ppAll, "channel_id", -1L);
+                        String rowPkg = colStr(ppAll, "package_name");
+                        boolean knownChannel = names.containsKey(cid);
+                        if (!knownChannel && !matchesPackage(pkg, rowPkg)) continue;
+                        ProviderRow row = byChannel.get(cid);
+                        if (row == null) {
+                            row = new ProviderRow();
+                            row.channelId = String.valueOf(cid);
+                            String nm = names.get(cid);
+                            row.title = nm != null ? nm : "";
+                            String lk = links.get(cid);
+                            row.link = lk != null ? lk : "";
+                            byChannel.put(cid, row);
+                        }
+                        if (row.items.size() >= maxPerRow) continue;
+                        long id = colLong(ppAll, "_id", -1L);
+                        if (id >= 0 && !seenProgramIds.add(id)) continue;
+                        Suggestions.Item it = parseProviderItem(ppAll, pkg, row.title, row.link, id);
+                        if (it != null) row.items.add(it);
+                    }
+                }
+            } catch (Throwable t) {
+                android.util.Log.w("tvOSLauncher", "gtv preview_program fallback failed for " + pkg + ": " + t);
+            } finally {
+                if (ppAll != null) {
+                    try { ppAll.close(); } catch (Throwable ignored) { }
+                }
+            }
+            for (ProviderRow row : byChannel.values()) {
+                if (out.size() >= maxRows) break;
+                if (!row.items.isEmpty()) out.add(row);
+            }
+            return out;
+        }
+
+        /**
+         * Provider-row parser: keeps finished videos and every title the app publishes, unlike
+         * {@link #parseTvProgramRow} which is tuned for Continue Watching.
+         */
+        private static Suggestions.Item parseProviderItem(
+                android.database.Cursor cur, String pkg, String channelName, String channelLink, long rowId) {
+            String title = colStr(cur, "title");
+            String epTitle = colStr(cur, "episode_title");
+            String seasonNum = colStr(cur, "season_display_number");
+            String epNum = colStr(cur, "episode_display_number");
+            String shortDesc = colStr(cur, "short_description");
+            if (title.isEmpty() && !epTitle.isEmpty()) {
+                title = epTitle;
+                epTitle = "";
+            }
+            if (title.isEmpty() && !shortDesc.isEmpty()) {
+                title = shortDesc;
+                shortDesc = "";
+            }
+            if (title.isEmpty() && channelName != null && !channelName.isEmpty()) title = channelName;
+            if (title.isEmpty()) return null;
+
+            StringBuilder subSb = new StringBuilder();
+            if (!seasonNum.isEmpty() && !epNum.isEmpty()) {
+                subSb.append('S').append(seasonNum).append(" · E").append(epNum);
+                if (!epTitle.isEmpty() && !epTitle.equalsIgnoreCase(title)) subSb.append(" · ").append(epTitle);
+            } else if (!epNum.isEmpty()) {
+                subSb.append('E').append(epNum);
+                if (!epTitle.isEmpty() && !epTitle.equalsIgnoreCase(title)) subSb.append(" · ").append(epTitle);
+            } else if (!epTitle.isEmpty() && !epTitle.equalsIgnoreCase(title)) {
+                subSb.append(epTitle);
+            } else if (!shortDesc.isEmpty() && !shortDesc.equalsIgnoreCase(title)) {
+                subSb.append(shortDesc);
+            } else if (channelName != null && !channelName.isEmpty() && !channelName.equalsIgnoreCase(title)) {
+                subSb.append(channelName);
+            }
+
+            String thumbUri = colStr(cur, "thumbnail_uri");
+            String posterUri = colStr(cur, "poster_art_uri");
+            String logoUri = colStr(cur, "logo_uri");
+            String art = !thumbUri.isEmpty() ? thumbUri : (!posterUri.isEmpty() ? posterUri : logoUri);
+
+            String intentUri = colStr(cur, "intent_uri");
+            if (intentUri.isEmpty()) intentUri = colStr(cur, "preview_video_uri");
+            if (intentUri.isEmpty() && channelLink != null) intentUri = channelLink;
+
+            long pos = colLong(cur, "last_playback_position_millis", -1L);
+            long dur = colLong(cur, "duration_millis", 0L);
+
+            Suggestions.Item it = new Suggestions.Item();
+            it.key = "gtv|" + pkg + "|" + (rowId >= 0 ? String.valueOf(rowId) : title);
+            it.id = it.key.hashCode();
+            it.type = "continue";
+            it.pkg = pkg;
+            it.title = title;
+            it.overview = subSb.toString();
+            it.backdrop = art != null ? art : "";
+            it.link = intentUri != null ? intentUri : "";
+            it.year = "";
+            it.genres = "";
+            it.published = pos;
+            it.progress = dur > 0 && pos > 0 ? Math.min(1f, pos / (float) dur) : -1f;
+            it.remainingMin = dur > 0 && pos > 0 ? (int) Math.max(1, (dur - pos) / 60000L) : -1;
+            return it;
         }
 
         private static RawTvProgram parseTvProgramRow(

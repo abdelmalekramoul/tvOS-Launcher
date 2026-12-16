@@ -230,6 +230,7 @@ public class MainActivity extends Activity {
     View launchTile;
     public static MainActivity activeInstance;
     SceneHome sceneHome;
+    GoogleTvHome googleTvHome;
     String activeLang;
     String activeLook;
 
@@ -308,7 +309,7 @@ public class MainActivity extends Activity {
         // Startup: the app list (package manager, banners, icon colours) and the wallpaper are
         // prepared in the background while the window's views are built (~250 ms saved on 1 GHz TVs).
         java.util.concurrent.Future<?> appsTask = io.submit(this::loadApps);
-        if (!Scenes.isScenesLook(this)) {
+        if (Scenes.isClassicLook(this)) {
             String wall = prefs.getString("wallpaper", "photo:tessellated-pavement.jpg");
             wallPrefetch = new java.util.concurrent.FutureTask<>(() -> makeWallpaper(wall));
             wallPrefetchStyle = wall;
@@ -325,7 +326,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             loadApps();
         }
-        if (!Scenes.isScenesLook(this)) {
+        if (Scenes.isClassicLook(this)) {
             buildGrid();
         }
         applyLookMode();
@@ -493,19 +494,30 @@ public class MainActivity extends Activity {
             if (Scenes.isScenesLook(this) && sceneHome != null) {
                 sceneHome.sceneView.start();
             }
+            if (Scenes.isGoogleTvLook(this) && googleTvHome != null) {
+                googleTvHome.onQuickResume();
+            }
             if (launchOverlay != null) finishLaunchReturn();
             resetIdle();
             handler.removeCallbacks(weatherTick);
             handler.postDelayed(weatherTick, 60_000L);
             return;
         }
-        if (!Scenes.isScenesLook(this)) {
+        if (Scenes.isClassicLook(this)) {
             String ws = Profiles.homePrefs(this).getString("wallpaper", "photo:tessellated-pavement.jpg");
             if (!ws.equals(wallStyle) || wallView.getDrawable() == null || wasReturningFromSettings) {
                 wallStyle = ws;
                 setWallpaper(ws);
             }
             syncClassicClockAndWeatherUi();
+        } else if (Scenes.isGoogleTvLook(this)) {
+            String gw = Profiles.homePrefs(this).getString(GoogleTvHome.PREF_WALLPAPER, GTV_DEFAULT_WALL);
+            java.io.File cf = googleTvCustomWallpaperFile();
+            long stamp = cf.exists() ? cf.lastModified() : -1L;
+            if (wallView.getDrawable() == null || !gw.equals(gtvWallStyle) || stamp != gtvWallStamp) {
+                applyGoogleTvBackground();
+            }
+            if (googleTvHome != null) googleTvHome.refreshTopBar();
         }
         if (returningFromSettings && !folderMode && launchOverlay == null && moveIndex < 0) reload(currentKey());
         returningFromSettings = false;
@@ -547,6 +559,9 @@ public class MainActivity extends Activity {
                     sceneHome.focusDock(sceneHome.focusedDockIdx);
                 }
             }
+        } else if (Scenes.isGoogleTvLook(this)) {
+            scenesSyncedOnCreate = false;
+            if (googleTvHome != null) googleTvHome.onResume(wasReturningFromSettings);
         } else {
             scenesSyncedOnCreate = false;
             loadHero();
@@ -625,6 +640,8 @@ public class MainActivity extends Activity {
                 LocalAdb.grantVolumeLongPressPermissionIfNeeded(this, () -> {
                     if (sceneHome != null && Scenes.isScenesLook(this)) {
                         sceneHome.refreshKeepWatching();
+                    } else if (Scenes.isGoogleTvLook(this) && googleTvHome != null) {
+                        googleTvHome.refresh();
                     } else {
                         loadHero();
                     }
@@ -648,6 +665,7 @@ public class MainActivity extends Activity {
         }
         if (sceneHome != null && !ambientShowcase) sceneHome.sceneView.stop();
         if (sceneHome != null) sceneHome.onWatchPopupsPause();
+        if (googleTvHome != null) googleTvHome.onPause();
         handler.removeCallbacks(heroAdvance);
         handler.removeCallbacks(weatherTick);
         handler.removeCallbacks(idleRunnable);
@@ -693,6 +711,10 @@ public class MainActivity extends Activity {
         detachNotificationsPanel();
         AllAppsOverlay.dismiss();
         PinLock.dismissActive();
+        if (googleTvHome != null) {
+            googleTvHome.release();
+            googleTvHome = null;
+        }
         if (activeInstance == this) activeInstance = null;
         if (pkgReceiver != null) unregisterReceiver(pkgReceiver);
         if (netCallback != null) {
@@ -730,8 +752,10 @@ public class MainActivity extends Activity {
         wallView = new ImageView(this);
         wallView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         wallStyle = Profiles.homePrefs(this).getString("wallpaper", "photo:tessellated-pavement.jpg");
-        if (!Scenes.isScenesLook(this)) {
+        if (Scenes.isClassicLook(this)) {
             setWallpaper(wallStyle);
+        } else if (Scenes.isGoogleTvLook(this)) {
+            applyGoogleTvBackground();
         }
         root.addView(wallView, match());
 
@@ -1045,6 +1069,10 @@ public class MainActivity extends Activity {
     }
 
     void syncClassicClockAndWeatherUi() {
+        if (Scenes.isGoogleTvLook(this)) {
+            if (googleTvHome != null) googleTvHome.refreshTopBar();
+            return;
+        }
         boolean scenes = Scenes.isScenesLook(this);
         if (scenes) {
             if (sceneHome != null) sceneHome.sceneView.setClassicClockOnlyMode(false);
@@ -1087,6 +1115,7 @@ public class MainActivity extends Activity {
 
     void applyLookMode() {
         boolean scenes = Scenes.isScenesLook(this);
+        boolean gtv = Scenes.isGoogleTvLook(this);
         if (sceneHome != null) {
             sceneHome.overlay.setVisibility(scenes ? View.VISIBLE : View.GONE);
             if (scenes) {
@@ -1128,7 +1157,24 @@ public class MainActivity extends Activity {
                 classicDashboardBox = null;
             }
             classicDashboardCards.clear();
+        } else if (gtv) {
+            if (googleTvHome == null) {
+                googleTvHome = new GoogleTvHome(this);
+                int idx = launchDimView != null ? root.indexOfChild(launchDimView) : root.getChildCount();
+                if (idx < 0) idx = root.getChildCount();
+                root.addView(googleTvHome.root, idx, match());
+            }
+            if (sceneHome != null) sceneHome.clearTransientMemory();
+            if (sceneHome != null) {
+                sceneHome.sceneView.stop();
+                sceneHome.sceneView.setVisibility(View.GONE);
+            }
+            if (wallView.getDrawable() == null) applyGoogleTvBackground();
+            googleTvHome.root.setVisibility(View.VISIBLE);
+            googleTvHome.refreshTopBar();
+            googleTvHome.refresh();
         } else {
+            if (googleTvHome != null) googleTvHome.root.setVisibility(View.GONE);
             if (sceneHome != null) sceneHome.clearTransientMemory();
             if (wallView.getDrawable() == null) {
                 setWallpaper(wallStyle);
@@ -1143,14 +1189,20 @@ public class MainActivity extends Activity {
         wallView.setVisibility(scenes ? View.GONE : View.VISIBLE);
         heroBack.setVisibility(View.GONE);
         heroFront.setVisibility(View.GONE);
-        scroll.setVisibility(scenes ? View.GONE : View.VISIBLE);
+        scroll.setVisibility(scenes || gtv ? View.GONE : View.VISIBLE);
         heroInfo.setVisibility(View.GONE);
         heroDots.setVisibility(View.GONE);
         if (switcher != null) switcher.setVisibility(View.GONE);
-        clockBox.setVisibility(scenes ? View.GONE : View.VISIBLE);
+        clockBox.setVisibility(scenes || gtv ? View.GONE : View.VISIBLE);
+        if (gtv) {
+            if (weatherCard != null) weatherCard.setVisibility(View.GONE);
+            if (classicWeatherButton != null) classicWeatherButton.setVisibility(View.GONE);
+        }
         syncClassicClockAndWeatherUi();
         if (scenes && sceneHome != null) {
             sceneHome.focusDock(sceneHome.focusedDockIdx);
+        } else if (gtv && googleTvHome != null) {
+            googleTvHome.onQuickResume();
         } else {
             focusIndex(focusedIndex);
         }
@@ -1445,6 +1497,83 @@ public class MainActivity extends Activity {
         invalidateGlass();
     }
 
+    // ---------------------------------------------------------------- Google TV background
+
+    static final String GTV_DEFAULT_WALL = "photo:tessellated-pavement.jpg";
+    String gtvWallStyle;
+    long gtvWallStamp = -1L;
+
+    void applyGoogleTvBackground() {
+        if (wallView == null) return;
+        Bitmap wp = makeGoogleTvWallpaper();
+        if (wp == null) return;
+        Bitmap oldWp = wallView.getDrawable() instanceof BitmapDrawable
+                ? ((BitmapDrawable) wallView.getDrawable()).getBitmap() : null;
+        wallView.setImageBitmap(wp);
+        if (sceneHome != null) sceneHome.sceneView.setClassicWallpaperBitmap(wp);
+        if (oldWp != null && oldWp != wp && !oldWp.isRecycled()) oldWp.recycle();
+        Bitmap oldBlur = wallBlur;
+        wallBlur = Ui.glassBackdrop(wp, 192, 108);
+        glassBg = wallBlur;
+        if (oldBlur != null && oldBlur != wallBlur && !oldBlur.isRecycled()) oldBlur.recycle();
+        gtvWallStyle = prefs != null ? prefs.getString(GoogleTvHome.PREF_WALLPAPER, GTV_DEFAULT_WALL) : GTV_DEFAULT_WALL;
+        java.io.File f = googleTvCustomWallpaperFile();
+        gtvWallStamp = f.exists() ? f.lastModified() : -1L;
+        invalidateGlass();
+    }
+
+    java.io.File googleTvCustomWallpaperFile() {
+        return new java.io.File(getFilesDir(), "gtv_wallpaper.png");
+    }
+
+    Bitmap makeGoogleTvWallpaper() {
+        String style = prefs != null
+                ? prefs.getString(GoogleTvHome.PREF_WALLPAPER, GTV_DEFAULT_WALL)
+                : GTV_DEFAULT_WALL;
+        if ("custom".equals(style)) {
+            Bitmap custom = null;
+            try {
+                java.io.File f = googleTvCustomWallpaperFile();
+                if (f.exists()) custom = android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath());
+            } catch (Throwable ignored) {
+            }
+            if (custom != null && !custom.isRecycled()) {
+                Bitmap copy = custom.copy(Bitmap.Config.ARGB_8888, true);
+                if (copy != custom) custom.recycle();
+                if (copy != null) return bakeShade(copy);
+            }
+            style = GTV_DEFAULT_WALL;
+        }
+        if (style != null && style.startsWith("photo:")) {
+            Bitmap ph = Scenes.loadAssetBitmap(this, "backgrounds/" + style.substring(6), 1280, 720);
+            if (ph != null) {
+                Bitmap copy = ph.copy(Bitmap.Config.ARGB_8888, true);
+                if (copy != ph) ph.recycle();
+                if (copy != null) return bakeShade(copy);
+            }
+        }
+        return bakeShade(makeWallpaperBase(style != null ? style : "aurora"));
+    }
+
+    /** Saves a picked image as the Google TV background (kept separate from Classic wallpapers). */
+    void setGoogleTvCustomWallpaper(Bitmap bmp) {
+        if (bmp == null || bmp.isRecycled()) return;
+        java.io.FileOutputStream out = null;
+        try {
+            java.io.File f = googleTvCustomWallpaperFile();
+            out = new java.io.FileOutputStream(f);
+            bmp.compress(Bitmap.CompressFormat.PNG, 92, out);
+            out.flush();
+        } catch (Throwable ignored) {
+        } finally {
+            if (out != null) {
+                try { out.close(); } catch (Throwable ignored) { }
+            }
+        }
+        if (prefs != null) prefs.edit().putString(GoogleTvHome.PREF_WALLPAPER, "custom").apply();
+        applyGoogleTvBackground();
+    }
+
     void invalidateGlass() {
         if (dockRow != null) dockRow.invalidate();
         if (clockBox != null) clockBox.invalidate();
@@ -1457,6 +1586,7 @@ public class MainActivity extends Activity {
         for (View c : classicCwCards) c.invalidate();
         for (View c : classicDashboardCards) c.invalidate();
         if (sceneHome != null) sceneHome.invalidateSceneGlass();
+        if (googleTvHome != null) googleTvHome.invalidateGlass();
         if (menuLayer != null && menuLayer.getChildCount() > 0) menuLayer.getChildAt(0).invalidate();
     }
 
@@ -1497,7 +1627,7 @@ public class MainActivity extends Activity {
                     return bakeShade(copy);
                 } else {
                     CustomMedia.fetchNextRedditWallpaperAsync(this, CustomMedia.SCOPE_CLASSIC, () -> {
-                        if (!Scenes.isScenesLook(this)) setWallpaper(wallStyle);
+                        if (Scenes.isClassicLook(this)) setWallpaper(wallStyle);
                     });
                 }
             } else if (subMode == CustomMedia.CUSTOM_MODE_FOLDER_SHUFFLE || FOLDER_SHUFFLE_WALL_KEY.equals(style)) {
@@ -3968,6 +4098,10 @@ public class MainActivity extends Activity {
             sceneHome.focusDockPreserveState(sceneHome.focusedDockIdx);
             return;
         }
+        if (Scenes.isGoogleTvLook(this) && googleTvHome != null) {
+            googleTvHome.focusTopLast();
+            return;
+        }
         focusIndex(focusedIndex);
     }
 
@@ -4204,6 +4338,10 @@ public class MainActivity extends Activity {
             if (sceneHome.dispatchKey(ev)) return true;
             return super.dispatchKeyEvent(ev);
         }
+        if (Scenes.isGoogleTvLook(this) && googleTvHome != null) {
+            if (googleTvHome.dispatchKey(ev)) return true;
+            return super.dispatchKeyEvent(ev);
+        }
         if (heroKeys(ev)) return true;
         int k = ev.getKeyCode();
         boolean down = ev.getAction() == KeyEvent.ACTION_DOWN;
@@ -4246,7 +4384,7 @@ public class MainActivity extends Activity {
         apps.clear();
         otherApps.clear();
         hiddenApps.clear();
-        boolean scenesLook = Scenes.isScenesLook(this);
+        boolean scenesLook = !Scenes.isClassicLook(this);
         PackageManager pm = getPackageManager();
         Set<String> pkgs = new HashSet<>();
         addResolved(pm, Intent.CATEGORY_LEANBACK_LAUNCHER, pkgs, true, scenesLook);
@@ -4545,13 +4683,15 @@ public class MainActivity extends Activity {
     void reload(String focusKey) {
         loadApps();
         if (folderMode && otherApps.isEmpty()) folderMode = false;
-        if (!Scenes.isScenesLook(this)) {
+        if (Scenes.isClassicLook(this)) {
             buildGrid();
         }
         if (sceneHome != null) sceneHome.rebuildDock();
         shelfEntry = null;
         if (Scenes.isScenesLook(this) && sceneHome != null) {
             sceneHome.focusDock(Math.min(sceneHome.focusedDockIdx, Math.max(0, sceneHome.dockTiles.size() - 1)));
+        } else if (Scenes.isGoogleTvLook(this) && googleTvHome != null) {
+            googleTvHome.refresh();
         } else {
             int i = focusKey == null ? -1 : indexOfKey(focusKey);
             focusIndex(i >= 0 ? i : Math.min(focusedIndex, Math.max(0, shown.size() - 1)));
@@ -4589,10 +4729,12 @@ public class MainActivity extends Activity {
             ensureInFirstDockRow(a.key);
         }
         if (folderMode && otherApps.isEmpty()) folderMode = false;
-        buildGrid();
+        if (Scenes.isClassicLook(this)) buildGrid();
         shelfEntry = null;
-        if (!Scenes.isScenesLook(this)) {
+        if (Scenes.isClassicLook(this)) {
             focusIndex(Math.min(i, Math.max(0, shown.size() - 1)));
+        } else if (Scenes.isGoogleTvLook(this) && googleTvHome != null) {
+            googleTvHome.refresh();
         }
         toast(toOther
                 ? I18n.resourceString(this, R.string.message_app_moved_to_other_apps, a.label)
@@ -4639,10 +4781,12 @@ public class MainActivity extends Activity {
         int i = focusedIndex;
         loadApps();
         if (folderMode && otherApps.isEmpty()) folderMode = false;
-        buildGrid();
+        if (Scenes.isClassicLook(this)) buildGrid();
         shelfEntry = null;
-        if (!Scenes.isScenesLook(this)) {
+        if (Scenes.isClassicLook(this)) {
             focusIndex(Math.min(i, Math.max(0, shown.size() - 1)));
+        } else if (Scenes.isGoogleTvLook(this) && googleTvHome != null) {
+            googleTvHome.refresh();
         }
         toast(hide
                 ? I18n.resourceString(this, R.string.message_app_hidden, a.label)
@@ -4836,7 +4980,9 @@ public class MainActivity extends Activity {
         ControlPanelOverlay.dismiss();
         dropPicker();
         stopSway(null);
-        popoverReturn = Scenes.isScenesLook(this) && sceneHome != null ? sceneHome.moonBtn : ccButton;
+        popoverReturn = Scenes.isScenesLook(this) && sceneHome != null
+                ? sceneHome.moonBtn
+                : (Scenes.isGoogleTvLook(this) && googleTvHome != null ? googleTvHome.moonBtn : ccButton);
         FrameLayout layer = new FrameLayout(this);
         layer.setClickable(true);
         layer.setFocusable(false);
@@ -4879,7 +5025,10 @@ public class MainActivity extends Activity {
                     popoverReturn = null;
                     weatherOpen = false;
                     controlCenterOpen = false;
-                    if (sceneHome != null) {
+                    if (Scenes.isGoogleTvLook(this)) {
+                        returningFromSettings = true;
+                        startActivity(new Intent(this, SettingsActivity.class));
+                    } else if (sceneHome != null) {
                         sceneHome.showGearSheet(ret);
                     } else {
                         returningFromSettings = true;
@@ -5452,13 +5601,21 @@ public class MainActivity extends Activity {
 
     /** Refresh button: fetch fresh recommendations and news, reload Continue Watching and weather. */
     void refreshAll() {
-        refreshButton.animate().cancel();
-        refreshButton.setRotation(0);
-        refreshButton.animate().rotation(360).setDuration(700).setInterpolator(EASE).start();
+        if (refreshButton != null) {
+            refreshButton.animate().cancel();
+            refreshButton.setRotation(0);
+            refreshButton.animate().rotation(360).setDuration(700).setInterpolator(EASE).start();
+        }
         Suggestions.changed(this);
         lastCwSig = "";
         heroVersion = -1;
         heroItems = new ArrayList<>();
+        if (Scenes.isGoogleTvLook(this)) {
+            if (googleTvHome != null) googleTvHome.refresh();
+            Weather.refresh(this, true, this::updateWeather);
+            toast(I18n.resourceString(this, R.string.message_refreshing));
+            return;
+        }
         loadHero();
         Weather.refresh(this, true, this::updateWeather);
         toast(I18n.resourceString(this, R.string.message_refreshing));
@@ -5569,6 +5726,10 @@ public class MainActivity extends Activity {
                             sceneHome.overlay.setVisibility(View.INVISIBLE);
                         }
                     }).start();
+        }
+        if (Scenes.isGoogleTvLook(this) && googleTvHome != null) {
+            googleTvHome.closeMiniWindow(false);
+            googleTvHome.root.setVisibility(View.GONE);
         }
         if (!Scenes.isScenesLook(this)) {
             scroll.setVisibility(View.GONE);
@@ -5730,6 +5891,11 @@ public class MainActivity extends Activity {
     }
 
     void showSettingsSheet() {
+        if (Scenes.isGoogleTvLook(this)) {
+            returningFromSettings = true;
+            startActivity(new Intent(this, SettingsActivity.class));
+            return;
+        }
         if (sceneHome != null) {
             sceneHome.showGearSheet(ccButton);
         } else {
@@ -5756,6 +5922,10 @@ public class MainActivity extends Activity {
 
     /** Shows the cached forecast (hidden when weather is off or nothing has loaded yet). */
     void updateWeather() {
+        if (Scenes.isGoogleTvLook(this)) {
+            if (googleTvHome != null) googleTvHome.refreshTopBar();
+            return;
+        }
         if (weatherCard == null) return;
         Weather.Data d = Weather.enabled(this) ? Weather.cached(this) : null;
         if (sceneHome != null) {
@@ -5800,7 +5970,11 @@ public class MainActivity extends Activity {
                 && sceneHome.weatherBtn.getVisibility() == View.VISIBLE) {
             popoverReturn = sceneHome.weatherBtn;
             rightSide = true;
-        } else if (!Scenes.isScenesLook(this) && classicWeatherButton != null
+        } else if (Scenes.isGoogleTvLook(this) && googleTvHome != null && googleTvHome.weatherBtn != null
+                && googleTvHome.weatherBtn.getVisibility() == View.VISIBLE) {
+            popoverReturn = googleTvHome.weatherBtn;
+            rightSide = true;
+        } else if (Scenes.isClassicLook(this) && classicWeatherButton != null
                 && classicWeatherButton.getVisibility() == View.VISIBLE) {
             popoverReturn = classicWeatherButton;
             rightSide = true;
@@ -5930,7 +6104,12 @@ public class MainActivity extends Activity {
      */
     void showProfilePicker(boolean onWake) {
         dropPicker();
-        popoverReturn = onWake ? null : (Scenes.isScenesLook(this) && sceneHome != null ? sceneHome.whoBar : avatarView);
+        popoverReturn = onWake ? null : (Scenes.isScenesLook(this) && sceneHome != null
+                ? sceneHome.whoBar
+                : (Scenes.isGoogleTvLook(this) && googleTvHome != null
+                        ? (googleTvHome.whoBar.getVisibility() == View.VISIBLE
+                                ? googleTvHome.whoBar : googleTvHome.moonBtn)
+                        : avatarView));
         stopSway(null);
         FrameLayout layer = new FrameLayout(this);
         layer.setClickable(true);
@@ -6035,10 +6214,15 @@ public class MainActivity extends Activity {
         if (Scenes.isScenesLook(this) && sceneHome != null && sceneHome.searchBtn != null
                 && sceneHome.searchBtn.getVisibility() == View.VISIBLE) {
             popoverReturn = sceneHome.searchBtn;
-        } else if (!Scenes.isScenesLook(this) && searchButton != null && searchButton.getVisibility() == View.VISIBLE) {
+        } else if (Scenes.isGoogleTvLook(this) && googleTvHome != null && googleTvHome.searchBtn != null
+                && googleTvHome.searchBtn.getVisibility() == View.VISIBLE) {
+            popoverReturn = googleTvHome.searchBtn;
+        } else if (Scenes.isClassicLook(this) && searchButton != null && searchButton.getVisibility() == View.VISIBLE) {
             popoverReturn = searchButton;
         } else {
-            popoverReturn = Scenes.isScenesLook(this) && sceneHome != null ? sceneHome.moonBtn : ccButton;
+            popoverReturn = Scenes.isScenesLook(this) && sceneHome != null
+                    ? sceneHome.moonBtn
+                    : (Scenes.isGoogleTvLook(this) && googleTvHome != null ? googleTvHome.moonBtn : ccButton);
         }
         search = new SearchPanel(this);
         pickerLayer = search.layer;
@@ -6249,6 +6433,8 @@ public class MainActivity extends Activity {
         } else if (req == 901) {
             if (sceneHome != null && Scenes.isScenesLook(this)) {
                 sceneHome.refreshKeepWatching();
+            } else if (Scenes.isGoogleTvLook(this) && googleTvHome != null) {
+                googleTvHome.refresh();
             } else {
                 loadHero();
             }
@@ -6257,6 +6443,9 @@ public class MainActivity extends Activity {
 
     boolean statusFocused() {
         View f = getCurrentFocus();
+        if (f != null && Scenes.isGoogleTvLook(this) && googleTvHome != null) {
+            return googleTvHome.isTopBarFocused();
+        }
         return f != null && (f == ccButton || f == avatarView || f == refreshButton || f == searchButton || f == classicWeatherButton);
     }
 
@@ -6559,6 +6748,7 @@ public class MainActivity extends Activity {
             avatarView.setVisibility(multi ? View.VISIBLE : View.GONE);
         }
         if (sceneHome != null) sceneHome.refreshWhoBar();
+        if (googleTvHome != null) googleTvHome.refreshWhoBar();
     }
 
     /** Switch to a profile: its layout, background, top-shelf tab and Continue Watching. */
@@ -6597,6 +6787,15 @@ public class MainActivity extends Activity {
             LiquidGlass.clearBakedCaches();
             invalidateGlass();
             sceneHome.focusDock(0);
+        } else if (Scenes.isGoogleTvLook(this) && googleTvHome != null) {
+            loadApps();
+            shelfEntry = null;
+            applyGoogleTvBackground();
+            googleTvHome.refreshWhoBar();
+            googleTvHome.refreshTopBar();
+            googleTvHome.refresh();
+            LiquidGlass.clearBakedCaches();
+            invalidateGlass();
         } else {
             wallStyle = prefs.getString("wallpaper", "aurora");
             setWallpaper(wallStyle);

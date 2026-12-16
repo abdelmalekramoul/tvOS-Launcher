@@ -1789,4 +1789,32 @@
     <string name="setup_profile_pin_title" formatted="false">"Profile PIN Lock"</string>
     <string name="setup_profile_pin_set" formatted="false">"4-digit PIN set · Tap to change or remove"</string>
     <string name="setup_profile_pin_optional" formatted="false">"Optional · Protect profile switching with a PIN"</string>
+    <string name="gtv_mode_title" formatted="false">"Google TV"</string>
+    <string name="gtv_mode_subtitle" formatted="false">"Top bar, one row per section, YouTube TV rows as published"</string>
+    <string name="gtv_background_section" formatted="false">"GOOGLE TV BACKGROUND"</string>
+    <string name="gtv_background" formatted="false">"Background"</string>
+    <string name="gtv_background_custom" formatted="false">"Custom image"</string>
+    <string name="gtv_background_custom_section" formatted="false">"CUSTOM"</string>
+    <string name="gtv_background_pick_image" formatted="false">"Choose an image"</string>
+    <string name="gtv_background_pick_image_hint" formatted="false">"Saved inside the app for Google TV only"</string>
+    <string name="gtv_background_photos" formatted="false">"PHOTOS"</string>
+    <string name="gtv_layout_section" formatted="false">"GOOGLE TV LAYOUT"</string>
+    <string name="gtv_section_order" formatted="false">"Section order"</string>
+    <string name="gtv_section_order_hint" formatted="false">"Tap a section to move it down the list"</string>
+    <string name="gtv_order_default" formatted="false">"Default order"</string>
+    <string name="gtv_topbar_weather_shortcut" formatted="false">"Top bar weather button"</string>
+    <string name="gtv_topbar_search_shortcut" formatted="false">"Top bar search button"</string>
+    <string name="gtv_section_continue_watching" formatted="false">"Continue watching"</string>
+    <string name="gtv_section_apps" formatted="false">"Apps"</string>
+    <string name="gtv_section_widgets" formatted="false">"Widgets"</string>
+    <string name="gtv_section_buttons" formatted="false">"Shortcuts"</string>
+    <string name="gtv_section_youtube" formatted="false">"YouTube"</string>
+    <string name="gtv_empty_continue" formatted="false">"Play something on YouTube and it shows up here"</string>
+    <string name="gtv_no_apps" formatted="false">"No apps yet"</string>
+    <string name="gtv_no_widgets" formatted="false">"No widgets enabled"</string>
+    <string name="gtv_button_control_panel" formatted="false">"Control panel"</string>
+    <string name="gtv_button_search" formatted="false">"Search"</string>
+    <string name="gtv_button_inputs" formatted="false">"Inputs"</string>
+    <string name="gtv_button_all_apps" formatted="false">"All apps"</string>
+    <string name="gtv_button_profiles" formatted="false">"Profiles"</string>
 </resources>

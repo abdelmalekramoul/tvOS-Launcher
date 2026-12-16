@@ -1680,6 +1680,15 @@ public final class HomeDashboard {
         return row;
     }
 
+    /**
+     * Google TV mode: build one widget card on its own. The mini floating windows host this view
+     * directly, so no dashboard row or D-pad bridge is involved.
+     */
+    public static View createWidgetCard(MainActivity host, String id) {
+        if (host == null || id == null) return null;
+        return createWidgetCardById(host, id, null);
+    }
+
     private static View createWidgetCardById(MainActivity host, String id, NavBridge nav) {
         View card = null;
         if (WIDGET_BIBLE.equals(id)) card = BibleVerseWidget.createBibleWidgetCard(host);

@@ -987,6 +987,7 @@ public class SettingsActivity extends Activity {
      */
     void pageLookAndScenes() {
         boolean scenesLook = Scenes.isScenesLook(this);
+        boolean gtvLook = Scenes.isGoogleTvLook(this);
 
         section(I18n.resourceString(SettingsActivity.this, R.string.text_look));
         choiceRow(
@@ -1000,10 +1001,18 @@ public class SettingsActivity extends Activity {
         choiceRow(
                 I18n.resourceString(SettingsActivity.this, R.string.text_classic),
                 I18n.resourceString(SettingsActivity.this, R.string.text_one_photo_and_a_grid_of_app_banners),
-                !scenesLook,
+                !scenesLook && !gtvLook,
                 () -> {
                     Scenes.setLook(this, Scenes.LOOK_CLASSIC);
                     selectSection(LOOK_SCENES, true, 1);
+                });
+        choiceRow(
+                I18n.resourceString(SettingsActivity.this, R.string.gtv_mode_title),
+                I18n.resourceString(SettingsActivity.this, R.string.gtv_mode_subtitle),
+                gtvLook,
+                () -> {
+                    Scenes.setLook(this, Scenes.LOOK_GOOGLETV);
+                    selectSection(LOOK_SCENES, true, 2);
                 });
 
         section(I18n.resourceString(SettingsActivity.this, R.string.text_home_screen_widgets));
@@ -1103,7 +1112,7 @@ public class SettingsActivity extends Activity {
                     sceneCheckRow(spec, sceneIdx, order);
                 }
             }
-        } else {
+        } else if (!gtvLook) {
             section(I18n.resourceString(SettingsActivity.this, R.string.text_classic_clock_weather));
             row(I18n.resourceString(SettingsActivity.this, R.string.text_classic_dock_style),
                     () -> I18n.resourceString(SettingsActivity.this,
@@ -1214,6 +1223,210 @@ public class SettingsActivity extends Activity {
                     return MainActivity.wallName(this, Math.max(0, idx));
                 }, () -> openSubMenu("ambient_themes"));
             }
+        } else {
+            section(I18n.resourceString(SettingsActivity.this, R.string.gtv_background_section));
+            row(I18n.resourceString(SettingsActivity.this, R.string.gtv_background),
+                    this::gtvWallpaperLabel,
+                    () -> openSubMenu("gtv_background"));
+
+            section(I18n.resourceString(SettingsActivity.this, R.string.gtv_layout_section));
+            row(I18n.resourceString(SettingsActivity.this, R.string.gtv_section_order),
+                    this::gtvOrderLabel,
+                    () -> openSubMenu("gtv_sections"));
+            row(I18n.resourceString(SettingsActivity.this, R.string.gtv_topbar_weather_shortcut),
+                    () -> SceneHome.isWeatherShortcutEnabled(this)
+                            ? I18n.resourceString(SettingsActivity.this, R.string.status_on)
+                            : I18n.resourceString(SettingsActivity.this, R.string.status_off),
+                    () -> {
+                        SceneHome.setWeatherShortcutEnabled(this, !SceneHome.isWeatherShortcutEnabled(this));
+                        refreshAll();
+                    });
+            row(I18n.resourceString(SettingsActivity.this, R.string.gtv_topbar_search_shortcut),
+                    () -> SceneHome.isSearchShortcutEnabled(this)
+                            ? I18n.resourceString(SettingsActivity.this, R.string.status_on)
+                            : I18n.resourceString(SettingsActivity.this, R.string.status_off),
+                    () -> {
+                        SceneHome.setSearchShortcutEnabled(this, !SceneHome.isSearchShortcutEnabled(this));
+                        refreshAll();
+                    });
+            row(I18n.resourceString(SettingsActivity.this, R.string.text_clock),
+                    () -> Scenes.isClock24h(this)
+                            ? I18n.resourceString(SettingsActivity.this, R.string.text_24_hour)
+                            : I18n.resourceString(SettingsActivity.this, R.string.text_12_hour),
+                    () -> {
+                        Scenes.setClock24h(this, !Scenes.isClock24h(this));
+                        refreshAll();
+                    });
+        }
+    }
+
+    // ---------------------------------------------------------------- Google TV
+
+    String gtvWallpaperLabel() {
+        String style = Profiles.homePrefs(this).getString(
+                GoogleTvHome.PREF_WALLPAPER, MainActivity.GTV_DEFAULT_WALL);
+        if ("custom".equals(style)) {
+            return I18n.resourceString(SettingsActivity.this, R.string.gtv_background_custom);
+        }
+        if (style != null && style.startsWith("photo:")) {
+            String file = style.substring(6);
+            for (int i = 0; i < Scenes.CLASSIC_PHOTOS.length; i++) {
+                if (file.equals(Scenes.CLASSIC_PHOTOS[i].id)) {
+                    return Scenes.CLASSIC_PHOTOS[i].title(this);
+                }
+            }
+            return file;
+        }
+        int idx = Arrays.asList(MainActivity.WALL_KEYS).indexOf(style);
+        return MainActivity.wallName(this, Math.max(0, idx));
+    }
+
+    String gtvSectionLabel(String key) {
+        if (GoogleTvHome.SEC_CW.equals(key)) {
+            return I18n.resourceString(this, R.string.gtv_section_continue_watching);
+        }
+        if (GoogleTvHome.SEC_APPS.equals(key)) {
+            return I18n.resourceString(this, R.string.gtv_section_apps);
+        }
+        if (GoogleTvHome.SEC_WIDGETS.equals(key)) {
+            return I18n.resourceString(this, R.string.gtv_section_widgets);
+        }
+        if (GoogleTvHome.SEC_BUTTONS.equals(key)) {
+            return I18n.resourceString(this, R.string.gtv_section_buttons);
+        }
+        if (GoogleTvHome.SEC_YOUTUBE.equals(key)) {
+            return I18n.resourceString(this, R.string.gtv_section_youtube);
+        }
+        return null;
+    }
+
+    List<String> gtvSectionOrder() {
+        String raw = Profiles.homePrefs(this).getString(
+                GoogleTvHome.PREF_ORDER, GoogleTvHome.DEFAULT_ORDER);
+        List<String> out = new ArrayList<>();
+        if (raw != null) {
+            for (String part : raw.split(",")) {
+                String p = part == null ? "" : part.trim();
+                if (p.isEmpty() || out.contains(p) || gtvSectionLabel(p) == null) continue;
+                out.add(p);
+            }
+        }
+        for (String p : GoogleTvHome.DEFAULT_ORDER.split(",")) {
+            if (!out.contains(p)) out.add(p);
+        }
+        return out;
+    }
+
+    void saveGtvSectionOrder(List<String> order) {
+        StringBuilder sb = new StringBuilder();
+        for (String p : order) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(p);
+        }
+        Profiles.homePrefs(this).edit().putString(GoogleTvHome.PREF_ORDER, sb.toString()).apply();
+    }
+
+    String gtvOrderLabel() {
+        StringBuilder sb = new StringBuilder();
+        for (String key : gtvSectionOrder()) {
+            String label = gtvSectionLabel(key);
+            if (label == null) continue;
+            if (sb.length() > 0) sb.append(" \u00b7 ");
+            sb.append(label);
+        }
+        return sb.length() == 0
+                ? I18n.resourceString(this, R.string.gtv_order_default)
+                : sb.toString();
+    }
+
+    private void subMenuGtvBackground() {
+        mainHeadView.setText(I18n.resourceString(SettingsActivity.this, R.string.gtv_background));
+        backSubMenuRow();
+        String cur = Profiles.homePrefs(this).getString(
+                GoogleTvHome.PREF_WALLPAPER, MainActivity.GTV_DEFAULT_WALL);
+
+        section(I18n.resourceString(SettingsActivity.this, R.string.gtv_background_custom_section));
+        choiceRow(I18n.resourceString(SettingsActivity.this, R.string.gtv_background_pick_image),
+                I18n.resourceString(SettingsActivity.this, R.string.gtv_background_pick_image_hint),
+                "custom".equals(cur),
+                () -> CustomMedia.showImageFilePicker(
+                        this,
+                        I18n.resourceString(SettingsActivity.this, R.string.gtv_background_pick_image),
+                        false, 1920, 1080,
+                        null, null,
+                        bmp -> {
+                            if (bmp == null) return;
+                            saveGtvCustomBackground(bmp);
+                            rebuildMainRows();
+                        }));
+
+        section(I18n.resourceString(SettingsActivity.this, R.string.gtv_background_photos));
+        for (int i = 0; i < Scenes.CLASSIC_PHOTOS.length; i++) {
+            final String photoFile = Scenes.CLASSIC_PHOTOS[i].id;
+            final String wallKey = "photo:" + photoFile;
+            final String label = Scenes.CLASSIC_PHOTOS[i].title(this);
+            choiceRow(label, null, wallKey.equals(cur), () -> {
+                Profiles.homePrefs(this).edit()
+                        .putString(GoogleTvHome.PREF_WALLPAPER, wallKey).apply();
+                MainActivity app = MainActivity.activeInstance;
+                if (app != null) app.applyGoogleTvBackground();
+                rebuildMainRows();
+            });
+        }
+
+        section(I18n.resourceString(SettingsActivity.this, R.string.text_ambient_colour_themes_028289));
+        for (int i = 0; i < MainActivity.WALL_KEYS.length; i++) {
+            final String key = MainActivity.WALL_KEYS[i];
+            final String name = MainActivity.wallName(this, i);
+            choiceRow(name, null, key.equals(cur), () -> {
+                Profiles.homePrefs(this).edit()
+                        .putString(GoogleTvHome.PREF_WALLPAPER, key).apply();
+                MainActivity app = MainActivity.activeInstance;
+                if (app != null) app.applyGoogleTvBackground();
+                rebuildMainRows();
+            });
+        }
+    }
+
+    private void saveGtvCustomBackground(android.graphics.Bitmap bmp) {
+        java.io.FileOutputStream out = null;
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "gtv_wallpaper.png");
+            out = new java.io.FileOutputStream(f);
+            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 92, out);
+            out.flush();
+        } catch (Throwable ignored) {
+        } finally {
+            if (out != null) {
+                try { out.close(); } catch (Throwable ignored) { }
+            }
+        }
+        Profiles.homePrefs(this).edit()
+                .putString(GoogleTvHome.PREF_WALLPAPER, "custom").apply();
+        MainActivity app = MainActivity.activeInstance;
+        if (app != null) app.applyGoogleTvBackground();
+    }
+
+    private void subMenuGtvSections() {
+        mainHeadView.setText(I18n.resourceString(SettingsActivity.this, R.string.gtv_section_order));
+        backSubMenuRow();
+        section(I18n.resourceString(SettingsActivity.this, R.string.gtv_section_order_hint));
+        List<String> order = gtvSectionOrder();
+        for (int i = 0; i < order.size(); i++) {
+            final String key = order.get(i);
+            final int pos = i + 1;
+            final int total = order.size();
+            row(gtvSectionLabel(key),
+                    () -> pos + " / " + total + "  \u203a",
+                    () -> {
+                        List<String> o = gtvSectionOrder();
+                        int from = o.indexOf(key);
+                        if (from < 0) return;
+                        o.remove(from);
+                        o.add((from + 1) % (o.size() + 1), key);
+                        saveGtvSectionOrder(o);
+                        rebuildMainRows();
+                    });
         }
     }
 
@@ -2618,6 +2831,10 @@ public class SettingsActivity extends Activity {
             subMenuCustomWallpaper(subId.substring("custom_wall:".length()));
         } else if ("ambient_themes".equals(subId)) {
             subMenuAmbientThemes();
+        } else if ("gtv_background".equals(subId)) {
+            subMenuGtvBackground();
+        } else if ("gtv_sections".equals(subId)) {
+            subMenuGtvSections();
         } else if ("lock_screen_settings".equals(subId)) {
             subMenuLockScreenSettings();
         } else if ("weather_source".equals(subId)) {
