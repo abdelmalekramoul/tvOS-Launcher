@@ -59,6 +59,7 @@ final class SceneHome {
     LinearLayout weatherBtn;
     ImageView weatherIcon;
     LinearLayout searchBtn;
+    LinearLayout widgetsBtn;
     ImageView searchIcon;
     LinearLayout moonBtn;
     ImageView moonIcon;
@@ -116,6 +117,7 @@ final class SceneHome {
         boolean on = Scenes.isGtvLayout(host);
         if (gtv != null) gtv.setActive(on);
         sceneView.setGtvHeaderMode(on);
+        if (widgetsBtn != null) widgetsBtn.setVisibility(on ? View.VISIBLE : View.GONE);
         if (dockContainer != null) dockContainer.setVisibility(on ? View.GONE : View.VISIBLE);
         if (on) {
             hideShelfImmediate();
@@ -383,6 +385,35 @@ final class SceneHome {
         wxlp.rightMargin = dp(10);
         topRightRow.addView(weatherBtn, wxlp);
         refreshWeatherBtn();
+
+        // Add-widgets button (Google TV look): lists the widgets installed apps offer.
+        widgetsBtn = new LinearLayout(host);
+        widgetsBtn.setOrientation(LinearLayout.HORIZONTAL);
+        widgetsBtn.setGravity(Gravity.CENTER);
+        MainActivity.LiquidGlass widgetsGlass = new MainActivity.LiquidGlass(
+                mSize / 2f, 0x6614161C, host.glassSource, host.screenW, host.screenH, host.unit);
+        widgetsGlass.lens = dp(5);
+        widgetsGlass.rimStrength = 0.45f;
+        widgetsBtn.setBackground(widgetsGlass);
+        widgetsBtn.setFocusable(true);
+        widgetsBtn.setClickable(true);
+        ImageView widgetsIcon = new ImageView(host);
+        widgetsIcon.setImageBitmap(Glyphs.get("widgets", dp(19), 0xFFF4F4F6));
+        widgetsBtn.addView(widgetsIcon, new LinearLayout.LayoutParams(dp(19), dp(19)));
+        GradientDrawable widgetsFocusRing = new GradientDrawable();
+        widgetsFocusRing.setCornerRadius(mSize / 2f);
+        widgetsFocusRing.setColor(Color.TRANSPARENT);
+        widgetsFocusRing.setStroke(dp(2), Color.WHITE);
+        widgetsBtn.setOnFocusChangeListener((v, has) -> {
+            v.setForeground(has ? widgetsFocusRing : null);
+            v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f)
+                    .setDuration(180).setInterpolator(MainActivity.LIFT).start();
+        });
+        widgetsBtn.setOnClickListener(v -> ExternalWidgets.showPicker(host));
+        LinearLayout.LayoutParams wblp = new LinearLayout.LayoutParams(mSize, mSize);
+        wblp.rightMargin = dp(10);
+        widgetsBtn.setVisibility(View.GONE);
+        topRightRow.addView(widgetsBtn, wblp);
 
         // Top-right Search Shortcut Button (next to Weather, beside Control Panel)
         searchBtn = new LinearLayout(host);
@@ -3846,7 +3877,7 @@ final class SceneHome {
         View f = host.getCurrentFocus();
 
         if (gtvOn()) {
-            boolean topBar = f != null && (f == whoBar || f == weatherBtn || f == searchBtn || f == moonBtn);
+            boolean topBar = f != null && (f == whoBar || f == weatherBtn || f == widgetsBtn || f == searchBtn || f == moonBtn);
             if (topBar) {
                 if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
                     if (down) gtv.focusRemembered();
@@ -3888,34 +3919,18 @@ final class SceneHome {
         boolean whoVisible = whoBar != null && whoBar.getVisibility() == View.VISIBLE;
         boolean wxVisible = weatherBtn != null && weatherBtn.getVisibility() == View.VISIBLE;
         boolean searchVisible = searchBtn != null && searchBtn.getVisibility() == View.VISIBLE;
-        if (f == whoBar || f == weatherBtn || f == searchBtn || f == moonBtn) {
-            if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+        if (f == whoBar || f == weatherBtn || f == widgetsBtn || f == searchBtn || f == moonBtn) {
+            if (k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_DPAD_LEFT) {
                 if (down) {
-                    if (f == whoBar) {
-                        if (wxVisible) weatherBtn.requestFocus();
-                        else if (searchVisible) searchBtn.requestFocus();
-                        else moonBtn.requestFocus();
-                    } else if (f == weatherBtn) {
-                        if (searchVisible) searchBtn.requestFocus();
-                        else moonBtn.requestFocus();
-                    } else if (f == searchBtn) {
-                        moonBtn.requestFocus();
-                    }
-                }
-                return true;
-            }
-            if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
-                if (down) {
-                    if (f == moonBtn) {
-                        if (searchVisible) searchBtn.requestFocus();
-                        else if (wxVisible) weatherBtn.requestFocus();
-                        else if (whoVisible) whoBar.requestFocus();
-                    } else if (f == searchBtn) {
-                        if (wxVisible) weatherBtn.requestFocus();
-                        else if (whoVisible) whoBar.requestFocus();
-                    } else if (f == weatherBtn && whoVisible) {
-                        whoBar.requestFocus();
-                    }
+                    List<View> bar = new ArrayList<>();
+                    if (whoVisible) bar.add(whoBar);
+                    if (wxVisible) bar.add(weatherBtn);
+                    if (widgetsBtn != null && widgetsBtn.getVisibility() == View.VISIBLE) bar.add(widgetsBtn);
+                    if (searchVisible) bar.add(searchBtn);
+                    bar.add(moonBtn);
+                    int at = bar.indexOf(f);
+                    int to = at + (k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : -1);
+                    if (at >= 0 && to >= 0 && to < bar.size()) bar.get(to).requestFocus();
                 }
                 return true;
             }

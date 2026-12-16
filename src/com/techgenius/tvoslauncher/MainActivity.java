@@ -6233,6 +6233,7 @@ public class MainActivity extends Activity {
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (CustomMedia.onActivityResult(req, res, data)) return;
+        if (ExternalWidgets.onResult(this, req, res, data)) return;
         if (req == SearchPanel.REQ_VOICE && res == RESULT_OK && search != null) search.onVoice(data);
     }
 

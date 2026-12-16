@@ -331,6 +331,7 @@ final class GoogleTvHome {
             closePanel(false);
             return;
         }
+        ExternalWidgets.startListening(host);
         applyOrder();
         refreshApps();
         refreshWidgets();
@@ -929,10 +930,16 @@ final class GoogleTvHome {
         if (!active) return;
         final List<String> ids = new ArrayList<>();
         if (HomeDashboard.isEnabled(host)) ids.addAll(HomeDashboard.getEnabledWidgetOrder(host));
-        secWidgets.box.setVisibility(ids.isEmpty() || !sectionOn(host, "widgets") ? View.GONE : View.VISIBLE);
+        final List<Integer> ext = ExternalWidgets.ids(host);
+        secWidgets.box.setVisibility((ids.isEmpty() && ext.isEmpty()) || !sectionOn(host, "widgets")
+                ? View.GONE : View.VISIBLE);
         repopulate(secWidgets, () -> {
             secWidgets.setItemArea(iconArea());
             for (String id : ids) addItem(secWidgets, widgetItem(id), dp(iconW()), 4f);
+            for (int wid : ext) {
+                View v = extWidgetItem(wid);
+                if (v != null) addItem(secWidgets, v, dp(iconW()), 4f);
+            }
         });
     }
 
@@ -955,6 +962,68 @@ final class GoogleTvHome {
             return true;
         });
         return item;
+    }
+
+    private View extWidgetItem(final int id) {
+        android.appwidget.AppWidgetProviderInfo info = ExternalWidgets.info(host, id);
+        if (info == null) {
+            ExternalWidgets.remove(host, id);
+            return null;
+        }
+        ImageView iv = new ImageView(host);
+        iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        iv.setBackgroundColor(0xFF262A33);
+        iv.setPadding(dp(14), dp(14), dp(14), dp(14));
+        try {
+            iv.setImageDrawable(info.loadIcon(host, host.getResources().getDisplayMetrics().densityDpi));
+        } catch (Throwable ignored) {
+        }
+        String label = "";
+        try {
+            label = String.valueOf(info.loadLabel(host.getPackageManager()));
+        } catch (Throwable ignored) {
+        }
+        final View item = iconTile(secWidgets, iv, label, ring(true, 0));
+        item.setOnClickListener(v -> openExtPanel(id));
+        item.setOnLongClickListener(v -> {
+            ExternalWidgets.showRemoveDialog(host, id, this::refreshWidgets);
+            return true;
+        });
+        return item;
+    }
+
+    /** An app widget shown live in a fixed window; Back closes it. */
+    private void openExtPanel(int id) {
+        if (panel != null) return;
+        final View hv = ExternalWidgets.createView(host, id);
+        android.appwidget.AppWidgetProviderInfo info = ExternalWidgets.info(host, id);
+        if (hv == null || info == null) return;
+        panelReturn = null;
+        panel = new FrameLayout(host);
+        panel.setBackgroundColor(0x99000000);
+        panel.setClickable(true);
+        float dens = host.getResources().getDisplayMetrics().density;
+        int w = Math.min((int) (host.screenW * 0.8f), Math.max(dp(220), Math.round(info.minWidth * dens * 1.4f)));
+        int h = Math.min((int) (host.screenH * 0.75f), Math.max(dp(120), Math.round(info.minHeight * dens * 1.4f)));
+        try {
+            ((android.appwidget.AppWidgetHostView) hv).updateAppWidgetSize(null,
+                    Math.round(w / dens), Math.round(h / dens), Math.round(w / dens), Math.round(h / dens));
+        } catch (Throwable ignored) {
+        }
+        FrameLayout win = new FrameLayout(host);
+        GradientDrawable wbg = new GradientDrawable();
+        wbg.setCornerRadius(dp(24));
+        wbg.setColor(0xF01B1E26);
+        wbg.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
+        win.setBackground(wbg);
+        win.setPadding(dp(14), dp(14), dp(14), dp(14));
+        win.addView(hv, new FrameLayout.LayoutParams(w, h));
+        panel.addView(win, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        root.addView(panel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        panel.setFocusable(true);
+        panel.post(panel::requestFocus);
     }
 
     /** One press opens the widget's own window (prayer times, matches ...) straight away. */

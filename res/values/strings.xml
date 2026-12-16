@@ -1809,4 +1809,10 @@
     <string name="gtv_move_app">Move</string>
     <string name="gtv_move_hint">Use the arrow keys to move the app, OK when done</string>
     <string name="gtv_apps_note">Long-press an app on the home screen to move, rename, hide or change its icon.</string>
+    <string name="gtv_add_widgets">Add widgets</string>
+    <string name="gtv_pick_widget">Choose a widget</string>
+    <string name="gtv_no_widgets">No app widgets are available on this device</string>
+    <string name="gtv_widget_added">Widget added</string>
+    <string name="gtv_widget_failed">This device could not add the widget</string>
+    <string name="gtv_remove_widget">Remove widget</string>
 </resources>

@@ -1803,4 +1803,10 @@
     <string name="gtv_move_app">نقل</string>
     <string name="gtv_move_hint">حرّك التطبيق بالأسهم ثم اضغط OK عند الانتهاء</string>
     <string name="gtv_apps_note">اضغط مطولًا على أي تطبيق في الشاشة الرئيسية لنقله أو إعادة تسميته أو إخفائه أو تغيير أيقونته.</string>
+    <string name="gtv_add_widgets">إضافة ويدجت</string>
+    <string name="gtv_pick_widget">اختر ويدجت</string>
+    <string name="gtv_no_widgets">لا توجد ويدجتس تطبيقات متاحة على هذا الجهاز</string>
+    <string name="gtv_widget_added">تمت إضافة الويدجت</string>
+    <string name="gtv_widget_failed">تعذّرت إضافة الويدجت على هذا الجهاز</string>
+    <string name="gtv_remove_widget">إزالة الويدجت</string>
 </resources>

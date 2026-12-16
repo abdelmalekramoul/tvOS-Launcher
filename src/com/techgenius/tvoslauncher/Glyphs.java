@@ -114,6 +114,17 @@ final class Glyphs {
                 c.drawLine(m, s * 0.58f, s * 0.4f, s * 0.74f, p);
                 c.drawLine(m, s * 0.58f, s * 0.6f, s * 0.74f, p);
                 break;
+            case "widgets": {  // four tiles
+                p.setStyle(Paint.Style.FILL);
+                float gap = s * 0.08f, w = (s * 0.62f - gap) / 2f, o = s * 0.19f;
+                for (int xi = 0; xi < 2; xi++) {
+                    for (int yi = 0; yi < 2; yi++) {
+                        r.set(o + xi * (w + gap), o + yi * (w + gap), o + xi * (w + gap) + w, o + yi * (w + gap) + w);
+                        c.drawRoundRect(r, s * 0.06f, s * 0.06f, p);
+                    }
+                }
+                break;
+            }
             case "gear":
                 p.setStyle(Paint.Style.FILL);
                 MainActivity.drawGear(c, m, m, s * 0.3f, color, 0x00000000);
