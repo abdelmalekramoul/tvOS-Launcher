@@ -2809,7 +2809,11 @@ public class SettingsActivity extends Activity {
         });
         if (grid) {
             section(I18n.resourceString(SettingsActivity.this, R.string.gtv_columns));
-            for (int c = 4; c <= 10; c++) {
+            choiceRow(I18n.resourceString(SettingsActivity.this, R.string.gtv_auto), "", GoogleTvHome.cols(this) == 0, () -> {
+                GoogleTvHome.setInt(this, "gtv_cols", 0);
+                rebuildMainRows();
+            });
+            for (int c = 2; c <= 20; c++) {
                 final int v = c;
                 choiceRow(String.valueOf(v), "", GoogleTvHome.cols(this) == v, () -> {
                     GoogleTvHome.setInt(this, "gtv_cols", v);
@@ -2817,7 +2821,7 @@ public class SettingsActivity extends Activity {
                 });
             }
             section(I18n.resourceString(SettingsActivity.this, R.string.gtv_rows));
-            for (int r = 1; r <= 6; r++) {
+            for (int r = 1; r <= 10; r++) {
                 final int v = r;
                 choiceRow(String.valueOf(v), "", GoogleTvHome.rows(this) == v, () -> {
                     GoogleTvHome.setInt(this, "gtv_rows", v);
@@ -2826,7 +2830,7 @@ public class SettingsActivity extends Activity {
             }
         }
         section(I18n.resourceString(SettingsActivity.this, R.string.gtv_icon_size));
-        int[] sizes = {70, 85, 100, 115, 130, 150};
+        int[] sizes = {40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 170, 200};
         for (int pct : sizes) {
             final int v = pct;
             choiceRow(v + "%", "", GoogleTvHome.iconPct(this) == v, () -> {

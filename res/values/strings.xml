@@ -1824,4 +1824,5 @@
     <string name="live_deep">Deep space</string>
     <string name="live_nebula">Nebula</string>
     <string name="live_interstellar">Interstellar</string>
+    <string name="gtv_auto">Auto (fit screen)</string>
 </resources>

@@ -2227,7 +2227,7 @@ public final class Scenes {
             }
 
             // 4. Foreground cutout (mountain ridge / volcano / fog hills / rainforest canopy)
-            if (!classicClockOnlyMode && ls.fg != null) {
+            if (!classicClockOnlyMode && ls.fg != null && !liveBg()) {
                 drawCenterCrop(canvas, ls.fg, w, h);
             }
 

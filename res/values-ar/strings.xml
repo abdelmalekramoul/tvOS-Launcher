@@ -1818,4 +1818,5 @@
     <string name="live_deep">الفضاء العميق</string>
     <string name="live_nebula">السديم</string>
     <string name="live_interstellar">بين النجوم</string>
+    <string name="gtv_auto">تلقائي (يملأ الشاشة)</string>
 </resources>

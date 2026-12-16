@@ -56,6 +56,7 @@ final class GoogleTvHome {
     static final float PANEL_SCALE = 1.5f;    // widget card is designed at 290 x 96
     static final float CARD_W = 290f, CARD_H = 96f;
 
+    static final float CELL_GAP = 4f;
     static final int MAX_VIDEOS = 12;
     static final String YT_PKG = "com.google.android.youtube.tv";
 
@@ -110,16 +111,17 @@ final class GoogleTvHome {
         gp(c).edit().putString("gtv_apps_mode", grid ? "grid" : "row").apply();
     }
 
+    /** 0 = automatic: as many columns as fit the screen width at the chosen icon size. */
     static int cols(Context c) {
-        return Math.max(3, Math.min(10, gp(c).getInt("gtv_cols", 8)));
+        return Math.max(0, Math.min(20, gp(c).getInt("gtv_cols", 0)));
     }
 
     static int rows(Context c) {
-        return Math.max(1, Math.min(6, gp(c).getInt("gtv_rows", 3)));
+        return Math.max(1, Math.min(10, gp(c).getInt("gtv_rows", 3)));
     }
 
     static int iconPct(Context c) {
-        return Math.max(60, Math.min(160, gp(c).getInt("gtv_icon_pct", 100)));
+        return Math.max(40, Math.min(200, gp(c).getInt("gtv_icon_pct", 100)));
     }
 
     static void setInt(Context c, String key, int v) {
@@ -127,7 +129,7 @@ final class GoogleTvHome {
     }
 
     static String appsLayoutSummary(Context c) {
-        return gridMode(c) ? (cols(c) + " \u00D7 " + rows(c)) : I18n.resourceString(c, R.string.gtv_mode_row);
+        return gridMode(c) ? ((cols(c) == 0 ? "auto" : String.valueOf(cols(c))) + " \u00D7 " + rows(c)) : I18n.resourceString(c, R.string.gtv_mode_row);
     }
 
     final MainActivity host;
@@ -318,6 +320,18 @@ final class GoogleTvHome {
 
     private float iconW() {
         return iconD() + 14f;
+    }
+
+    /**
+     * Columns that really fit: the chosen count (0 = auto) limited by the screen width at the
+     * current icon size. The block is centred, so left and right leftovers are always equal.
+     */
+    private int effCols() {
+        float screenU = host.screenW / Math.max(1f, (float) dp(1f));
+        float avail = screenU - 2f * SIDE;
+        int fit = Math.max(1, (int) Math.floor((avail + CELL_GAP) / (iconW() + CELL_GAP)));
+        int want = cols(host);
+        return want <= 0 ? fit : Math.min(want, fit);
     }
 
     private float iconArea() {
@@ -710,7 +724,7 @@ final class GoogleTvHome {
         if (!active) return;
         applyOrder();
         final boolean grid = gridMode(host);
-        final int cols = cols(host);
+        final int cols = effCols();
         final int maxRows = rows(host);
         poolApps = buildPool();
         final List<MainActivity.AppEntry> pool = poolApps;
@@ -748,7 +762,7 @@ final class GoogleTvHome {
                     }
                     View v = views.get(i);
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(iconW()), ViewGroup.LayoutParams.WRAP_CONTENT);
-                    if (i % cols != 0) lp.leftMargin = dp(4f);
+                    if (i % cols != 0) lp.leftMargin = dp(CELL_GAP);
                     cur.addView(v, lp);
                     secApps.items.add(v);
                 }
@@ -775,7 +789,8 @@ final class GoogleTvHome {
         secApps.gridStack.setOrientation(LinearLayout.VERTICAL);
         secApps.gridStack.setClipChildren(false);
         secApps.gridHost.addView(secApps.gridStack, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL));
         secApps.box.addView(secApps.gridHost, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(100)));
     }
@@ -798,8 +813,8 @@ final class GoogleTvHome {
         boolean grid = gridMode(host);
         if (k == KeyEvent.KEYCODE_DPAD_LEFT) d = -1;
         else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) d = 1;
-        else if (grid && k == KeyEvent.KEYCODE_DPAD_UP) d = -cols(host);
-        else if (grid && k == KeyEvent.KEYCODE_DPAD_DOWN) d = cols(host);
+        else if (grid && k == KeyEvent.KEYCODE_DPAD_UP) d = -effCols();
+        else if (grid && k == KeyEvent.KEYCODE_DPAD_DOWN) d = effCols();
         if (d != 0 && down) {
             int i = -1;
             for (int n = 0; n < poolApps.size(); n++) if (poolApps.get(n).key.equals(moving.key)) i = n;
@@ -817,7 +832,7 @@ final class GoogleTvHome {
 
     /** Grid navigation inside the apps section; false = let the page handle it (leave the section). */
     private boolean gridKey(Section s, int i, int k, boolean down) {
-        int cols = cols(host);
+        int cols = effCols();
         int n = s.items.size();
         switch (k) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
@@ -848,7 +863,7 @@ final class GoogleTvHome {
     }
 
     private void gridFollow(Section s, int idx) {
-        int cols = cols(host);
+        int cols = effCols();
         int row = idx / cols;
         int vis = Math.max(1, Math.min(rows(host), (s.items.size() + cols - 1) / cols));
         if (row < s.gridTopRow) s.gridTopRow = row;
