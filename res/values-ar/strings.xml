@@ -1813,4 +1813,9 @@
     <string name="ver_all_branches">كل الإصدارات والفروع</string>
     <string name="ver_loading">جارٍ تحميل الإصدارات من GitHub…</string>
     <string name="ver_none">لا توجد إصدارات</string>
+    <string name="live_title">خلفية الفضاء المتحركة</string>
+    <string name="live_off">إيقاف (صور المناظر الطبيعية)</string>
+    <string name="live_deep">الفضاء العميق</string>
+    <string name="live_nebula">السديم</string>
+    <string name="live_interstellar">بين النجوم</string>
 </resources>

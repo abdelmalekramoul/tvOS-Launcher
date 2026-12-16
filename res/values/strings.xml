@@ -1819,4 +1819,9 @@
     <string name="ver_all_branches">All releases and branches</string>
     <string name="ver_loading">Loading versions from GitHub…</string>
     <string name="ver_none">No releases found</string>
+    <string name="live_title">Live space wallpaper</string>
+    <string name="live_off">Off (landscape photos)</string>
+    <string name="live_deep">Deep space</string>
+    <string name="live_nebula">Nebula</string>
+    <string name="live_interstellar">Interstellar</string>
 </resources>

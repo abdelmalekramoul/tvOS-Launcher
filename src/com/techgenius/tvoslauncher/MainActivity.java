@@ -736,6 +736,10 @@ public class MainActivity extends Activity {
         root.addView(wallView, match());
 
         sceneHome = new SceneHome(this);
+        String liveMode = LiveWallpaperView.get(this);
+        if (Scenes.isScenesLook(this) && !LiveWallpaperView.OFF.equals(liveMode)) {
+            root.addView(new LiveWallpaperView(this, liveMode), match());
+        }
         root.addView(sceneHome.sceneView, match());
 
         heroBack = heroLayer();

@@ -1013,6 +1013,14 @@ public class SettingsActivity extends Activity {
                     () -> GoogleTvHome.appsLayoutSummary(this) + "  \u203A",
                     () -> openSubMenu("gtv_apps"));
         }
+        row(I18n.resourceString(SettingsActivity.this, R.string.live_title),
+                () -> LiveWallpaperView.title(this, LiveWallpaperView.get(this)),
+                () -> {
+                    String cur = LiveWallpaperView.get(this);
+                    int i = java.util.Arrays.asList(LiveWallpaperView.MODES).indexOf(cur);
+                    LiveWallpaperView.set(this, LiveWallpaperView.MODES[(i + 1) % LiveWallpaperView.MODES.length]);
+                    refreshAll();
+                });
         choiceRow(
                 I18n.resourceString(SettingsActivity.this, R.string.text_classic),
                 I18n.resourceString(SettingsActivity.this, R.string.text_one_photo_and_a_grid_of_app_banners),

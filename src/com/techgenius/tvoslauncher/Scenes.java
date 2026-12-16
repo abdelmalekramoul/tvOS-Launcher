@@ -378,7 +378,7 @@ public final class Scenes {
 
     /** Look plus layout variant: MainActivity rebuilds itself when this changes. */
     public static String lookKey(Context c) {
-        return getLook(c);
+        return getLook(c) + "|" + LiveWallpaperView.get(c);
     }
 
     public static void setLook(Context c, String look) {
@@ -1904,13 +1904,19 @@ public final class Scenes {
         }
 
         private Bitmap.Config frameBitmapConfig() {
-            return (classicClockOnlyMode || CustomMedia.isMaxResolutionWallpaperEnabled(getContext()))
+            return (classicClockOnlyMode || liveBg() || CustomMedia.isMaxResolutionWallpaperEnabled(getContext()))
                     ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
+        }
+
+        /** A live space wallpaper replaces the photo: the frame then only carries the clock. */
+        private boolean liveBg() {
+            return !classicClockOnlyMode && isScenesLook(getContext())
+                    && !LiveWallpaperView.OFF.equals(LiveWallpaperView.get(getContext()));
         }
 
         private String buildFrameKey(Context ctx, String sceneId, int fw, int fh) {
             int cSlot = Math.max(1, customSlotFromId(baseSceneId(sceneId)));
-            return sceneId + "|" + lockScreenMode + "|" + classicClockOnlyMode + "|"
+            return sceneId + "|" + liveBg() + "|" + lockScreenMode + "|" + classicClockOnlyMode + "|"
                     + CustomMedia.isMaxResolutionWallpaperEnabled(ctx) + "|"
                     + isSmallClockEnabled(ctx) + "|" + gtvHeaderMode + "|"
                     + formatTime(ctx) + "|"
@@ -1987,7 +1993,7 @@ public final class Scenes {
             }
 
             Spec sp = ls.spec;
-            if (!classicClockOnlyMode) {
+            if (!classicClockOnlyMode && !liveBg()) {
                 // 1. Background image (center-crop)
                 drawCenterCrop(canvas, ls.bg, w, h);
 
