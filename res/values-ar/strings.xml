@@ -1819,4 +1819,7 @@
     <string name="live_nebula">السديم</string>
     <string name="live_interstellar">بين النجوم</string>
     <string name="gtv_auto">تلقائي (يملأ الشاشة)</string>
+    <string name="live_voyage">رحلة بين النجوم (واقعي)</string>
+    <string name="live_telescope">منظار الفضاء العميق (واقعي)</string>
+    <string name="live_pulsar">النجوم النابضة (واقعي)</string>
 </resources>

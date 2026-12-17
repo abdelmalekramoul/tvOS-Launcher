@@ -1825,4 +1825,7 @@
     <string name="live_nebula">Nebula</string>
     <string name="live_interstellar">Interstellar</string>
     <string name="gtv_auto">Auto (fit screen)</string>
+    <string name="live_voyage">Starlight voyage (realistic)</string>
+    <string name="live_telescope">Deep-field telescope (realistic)</string>
+    <string name="live_pulsar">Pulsars (realistic)</string>
 </resources>
